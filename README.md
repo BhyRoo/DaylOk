@@ -1,5 +1,7 @@
 # Kynora
 
+![Kynora — Track Your Day. Grow Every Day.](docs/screenshots/banner.png)
+
 **Track Your Day. Grow Every Day.**
 
 Kynora is a daily activity & progress tracker for macOS. Capture work in
