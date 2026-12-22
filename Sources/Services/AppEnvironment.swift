@@ -8,7 +8,7 @@ import Persistence
 /// Built once at launch and handed to the views; nothing in the UI constructs
 /// a service or touches a repository directly.
 public final class AppEnvironment: Sendable {
-    private static let logger = Logger(subsystem: "com.daylok.app", category: "environment")
+    private static let logger = Logger(subsystem: "com.kynora.app", category: "environment")
 
     let stack: DatabaseStack
     public let databaseURL: URL
@@ -65,8 +65,7 @@ public final class AppEnvironment: Sendable {
             reminders: scheduler,
             attachments: attachmentService,
             timeSource: timeSource,
-            settings: box,
-            concurrency: .default
+            settings: box
         )
         self.categoriesService = CategoryService(
             categories: stack.categories,
@@ -170,8 +169,12 @@ public final class AppEnvironment: Sendable {
             timeSource: timeSource,
             settings: settings,
             notifications: notifications,
+            // A private folder per environment: files kept next to the
+            // attachments (such as the demo-data manifest) must never be
+            // shared between in-memory environments or with a previous run.
             attachmentsRootDirectory: URL(fileURLWithPath: NSTemporaryDirectory())
-                .appendingPathComponent("DaylOk-Attachments-\(UUID().uuidString)")
+                .appendingPathComponent("Kynora-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent("Attachments", isDirectory: true)
         )
     }
 
@@ -183,6 +186,26 @@ public final class AppEnvironment: Sendable {
         try await stack.settings.save(settings)
         settingsBox.update(settings)
         await reminders.rebuildAll()
+    }
+
+    /// Replaces all data with a backup file, then brings everything that
+    /// caches data in memory up to date — settings, reminders, recurring
+    /// occurrences — so the restored data is live without a relaunch.
+    public func restoreBackup(from url: URL) async throws {
+        try await backup.restore(from: url)
+        try await reloadAfterDataReplacement()
+    }
+
+    /// Imports a JSON archive (which can carry settings) and refreshes the
+    /// same in-memory state as a restore.
+    public func importArchive(_ data: Data) async throws {
+        try await backup.importArchive(data)
+        try await reloadAfterDataReplacement()
+    }
+
+    private func reloadAfterDataReplacement() async throws {
+        settingsBox.update(try await stack.settings.load())
+        await performStartupMaintenance()
     }
 
     /// Work that must happen once per launch: materialise due recurring

@@ -151,10 +151,10 @@ Status: `[ ]` belum · `[~]` sebagian (lihat **Sisa**) · `[x]` selesai
 - `AttachmentService` → `AttachmentStoring`, `ReminderScheduler` → `OverdueNotifying`.
   Seragamkan `any PersistenceWriting`.
 
-### [~] T23. `ConcurrencyPolicy` sebagai Strategy yang di-inject
+### [x] T23. `ConcurrencyPolicy` sebagai Strategy yang di-inject
 - Value type atau `AppSettings.maxRunningTasks`; `RunningLimitReached` masuk ke
   `DomainError`; aturan `canStart` murni di Domain dan dites.
-- **Sisa:** `RunningLimitReached` belum digabung ke `DomainError`; belum ada setting `maxRunningTasks` di Settings.
+- **Keputusan:** batas sekarang `AppSettings.maxRunningTasks` (Settings → Workday, 1–5). `RunningLimitReached` sengaja tetap error bertipe sendiri karena membawa daftar task yang berjalan untuk dialog "stop salah satu".
 
 ### [x] T24. `enum TaskCommand` di UI
 - Satukan logika start/pause/complete/reopen yang tersalin di 4 view.
@@ -199,4 +199,13 @@ Status: `[ ]` belum · `[~]` sebagian (lihat **Sisa**) · `[x]` selesai
 
 ### [x] T35. Teks yang masih menyebut "Daylog"
 - String yang dilihat user (welcome, nama file backup/archive, judul export,
-  pesan error) masih "Daylog", padahal produk bernama DaylOk.
+  pesan error) masih "Daylog", padahal produk bernama Kynora.
+
+### [x] T36. Restore/import langsung aktif tanpa relaunch
+- `AppEnvironment.restoreBackup` / `importArchive` memuat ulang settings, reminder, dan occurrence berulang.
+
+### [x] T37. Settings lama tidak lagi ter-reset
+- `AppSettings` didekode per key dengan default; sebelumnya satu key yang hilang membuat semua settings kembali ke default.
+
+### [x] T38. Data dan identitas brand Kynora
+- Rename DaylOk → Kynora, bundle id `com.kynora.app`, pemindahan folder data lama (`LegacyDataMigration`).

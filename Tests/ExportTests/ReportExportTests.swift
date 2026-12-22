@@ -321,15 +321,15 @@ struct ReportExportTests {
         let clock = FixedTimeSource(now: Self.date("2026-03-06 17:00"), calendar: Self.calendar)
         let environment = try await AppEnvironment.inMemory(timeSource: clock)
         #expect(environment.export.suggestedFileName(for: .week(containing: clock.today))
-            == "DaylOk-Weekly-2026-03-06.xlsx")
-        #expect(environment.export.suggestedFileName(for: .all) == "DaylOk-History-2026-03-06.xlsx")
+            == "Kynora-Weekly-2026-03-06.xlsx")
+        #expect(environment.export.suggestedFileName(for: .all) == "Kynora-History-2026-03-06.xlsx")
     }
 
     @Test("Exporting writes a file that can be opened again")
     func writesToDisk() async throws {
         let (environment, monday) = try await seededEnvironment()
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("daylok-report-\(UUID().uuidString).xlsx")
+            .appendingPathComponent("kynora-report-\(UUID().uuidString).xlsx")
         defer { try? FileManager.default.removeItem(at: url) }
 
         _ = try await environment.export.export(range: .week(containing: monday), to: url)

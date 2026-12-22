@@ -5,7 +5,7 @@ import Domain
 /// Owns recurring work: mining recommendations from history, turning approved
 /// ones into templates, and materialising occurrences as real tasks.
 public struct RecurringService: Sendable {
-    private let logger = Logger(subsystem: "com.daylok.app", category: "recurring")
+    private let logger = Logger(subsystem: "com.kynora.app", category: "recurring")
     private let tasks: any TaskRepository
     private let templates: any TemplateRepository
     private let categories: any CategoryRepository

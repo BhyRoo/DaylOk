@@ -12,7 +12,7 @@ import Domain
 ///   inside one transaction. The connection stays open, so the stores keep
 ///   working; callers should reload whatever they show.
 public struct BackupService: Sendable {
-    private static let logger = Logger(subsystem: "com.daylok.app", category: "backup")
+    private static let logger = Logger(subsystem: "com.kynora.app", category: "backup")
     private let stack: DatabaseStack
     private let databaseURL: URL
 
@@ -58,7 +58,7 @@ public struct BackupService: Sendable {
         try fileManager.copyItem(at: source, to: candidate)
         let version = try await Self.inspect(candidate)
         guard version >= 1 else {
-            throw DomainError.invalidInput("That file is not a DaylOk backup.")
+            throw DomainError.invalidInput("That file is not a Kynora backup.")
         }
 
         try await stack.database.replaceContents(withDatabaseAt: candidate.path)
@@ -73,7 +73,7 @@ public struct BackupService: Sendable {
         do {
             database = try SQLiteDatabase(path: url.path, create: false)
         } catch {
-            throw DomainError.invalidInput("That file is not a DaylOk backup.")
+            throw DomainError.invalidInput("That file is not a Kynora backup.")
         }
         // Closing checkpoints the WAL back into the file and removes it, so
         // every path below closes explicitly before returning or throwing.
@@ -84,14 +84,14 @@ public struct BackupService: Sendable {
             version = try await database.userVersion()
         } catch {
             await database.close()
-            throw DomainError.invalidInput("That file is not a DaylOk backup.")
+            throw DomainError.invalidInput("That file is not a Kynora backup.")
         }
         await database.close()
         guard healthy else {
             throw DomainError.invalidInput("The backup is damaged (integrity check failed).")
         }
         guard version <= Migrator().latestVersion else {
-            throw DomainError.invalidInput("The backup was made by a newer version of DaylOk.")
+            throw DomainError.invalidInput("The backup was made by a newer version of Kynora.")
         }
         return version
     }
@@ -108,7 +108,7 @@ public struct BackupService: Sendable {
         ) {
             return directory
         }
-        let fallback = fileManager.temporaryDirectory.appendingPathComponent("daylok-\(UUID().uuidString)")
+        let fallback = fileManager.temporaryDirectory.appendingPathComponent("kynora-\(UUID().uuidString)")
         try fileManager.createDirectory(at: fallback, withIntermediateDirectories: true)
         return fallback
     }
@@ -236,11 +236,11 @@ public struct BackupService: Sendable {
         do {
             archive = try Self.decodeArchive(data)
         } catch {
-            throw DomainError.invalidInput("That file is not a DaylOk archive.")
+            throw DomainError.invalidInput("That file is not a Kynora archive.")
         }
         guard (1...Self.archiveVersion).contains(archive.version) else {
             throw DomainError.invalidInput(
-                "This archive (version \(archive.version)) was made by a newer version of DaylOk."
+                "This archive (version \(archive.version)) was made by a newer version of Kynora."
             )
         }
         let statements = try await importStatements(for: archive)

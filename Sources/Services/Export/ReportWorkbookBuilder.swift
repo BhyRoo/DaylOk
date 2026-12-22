@@ -34,8 +34,8 @@ public struct ReportWorkbookBuilder: Sendable {
     public func build() -> Workbook {
         Workbook(
             sheets: [taskSummarySheet(), workLogSheet(), productivitySheet(), ganttSheet()],
-            title: "\(data.rangeTitle) — DaylOk",
-            creator: "DaylOk",
+            title: "\(data.rangeTitle) — Kynora",
+            creator: "Kynora",
             calendar: data.calendar
         )
     }

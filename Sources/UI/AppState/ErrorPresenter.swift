@@ -6,13 +6,13 @@ import os
 ///
 /// Errors are never swallowed: they are logged and shown. While the main
 /// window is on screen the message is shown as RootView's alert; when the
-/// window is closed (DaylOk keeps running in the menu bar) there is no view
+/// window is closed (Kynora keeps running in the menu bar) there is no view
 /// to host that alert, so a standalone alert is raised instead — otherwise a
 /// failed "Pause" from the menu bar would fail silently.
 @MainActor
 @Observable
 public final class ErrorPresenter {
-    @ObservationIgnored private let logger = Logger(subsystem: "com.daylok.app", category: "ui")
+    @ObservationIgnored private let logger = Logger(subsystem: "com.kynora.app", category: "ui")
 
     /// The message RootView's alert shows. `nil` hides the alert.
     public var message: String?

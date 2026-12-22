@@ -1,10 +1,10 @@
 import AppKit
 
-/// Quits DaylOk and starts a fresh copy of it.
+/// Quits Kynora and starts a fresh copy of it.
 ///
 /// Used when a change only takes effect in a new process (switching between
 /// the real and the example database). Asking the user to "quit and reopen"
-/// isn't reliable here: closing the window leaves DaylOk running in the menu
+/// isn't reliable here: closing the window leaves Kynora running in the menu
 /// bar, so the old process — and the old database — would simply carry on.
 enum AppRelauncher {
     @MainActor

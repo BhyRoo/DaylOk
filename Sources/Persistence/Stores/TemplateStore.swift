@@ -3,7 +3,7 @@ import os
 import Domain
 
 public struct TemplateStore: TemplateRepository {
-    private static let logger = Logger(subsystem: "com.daylok.app", category: "templates")
+    private static let logger = Logger(subsystem: "com.kynora.app", category: "templates")
     private let database: SQLiteDatabase
 
     public init(database: SQLiteDatabase) {

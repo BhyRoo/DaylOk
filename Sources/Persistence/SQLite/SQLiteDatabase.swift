@@ -41,7 +41,7 @@ public actor SQLiteDatabase {
     /// queries are built dynamically, so the cache must not grow without limit.
     private static let statementCacheLimit = 64
 
-    private let logger = Logger(subsystem: "com.daylok.app", category: "sqlite")
+    private let logger = Logger(subsystem: "com.kynora.app", category: "sqlite")
     private let box: ConnectionBox
     private var handle: OpaquePointer? { box.handle }
     public let path: String

@@ -9,7 +9,7 @@ import os
 /// Capturing the screen this way is subject to the same Screen Recording
 /// permission as any other app — macOS prompts for it the first time.
 public enum ScreenshotCaptureService {
-    private static let logger = Logger(subsystem: "com.daylok.app", category: "screenshot")
+    private static let logger = Logger(subsystem: "com.kynora.app", category: "screenshot")
 
     public enum Result: Sendable {
         case captured(Data)
@@ -18,7 +18,7 @@ public enum ScreenshotCaptureService {
 
     public static func captureInteractively() async -> Result {
         let destination = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("daylok-screenshot-\(UUID().uuidString).png")
+            .appendingPathComponent("kynora-screenshot-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: destination) }
 
         let process = Process()

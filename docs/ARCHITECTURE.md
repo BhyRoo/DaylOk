@@ -1,6 +1,6 @@
-# DaylOk — Architecture
+# Kynora — Architecture
 
-> Personal work management system for macOS.
+> Kynora — Track Your Day. Grow Every Day. A daily activity & progress tracker for macOS.
 > "Recording a task should take seconds; planning and tracking happen naturally through the day."
 
 ## 1. Technical decisions & trade-offs
@@ -8,25 +8,29 @@
 | Decision | Choice | Rationale / trade-off |
 |---|---|---|
 | UI | SwiftUI + AppKit bridges | Native look, low memory. AppKit only for window/menu/status-item details SwiftUI can't do. |
-| Persistence | **SQLite3 (libsqlite3) behind repository protocols** | SwiftData's `@Model` macro plugin is not present in the Command Line Tools toolchain (no Xcode on this machine) — verified blocker. SQLite is also lighter (no CoreData stack), gives explicit, testable migrations and predictable query cost. Trade-off: we hand-write mapping code; mitigated by a small `SQL` helper layer and row-mapper per entity. |
-| Project format | SwiftPM package + packaging script producing `DaylOk.app` | No Xcode available. Trade-off: no XCUITest; critical workflows are covered by headless integration tests that drive the real view models + real database. |
+| Persistence | **SQLite3 (libsqlite3) behind repository protocols** | SwiftData's `@Model` macro plugin is not present in the Command Line Tools toolchain (no Xcode on this machine) — verified blocker. SQLite is also lighter (no CoreData stack), gives explicit, testable migrations and predictable query cost. Trade-off: we hand-write mapping code; mitigated by a generic `TableMapping` protocol (one per store) that generates upsert SQL and row decoding, plus typed `SQLValue`/`Row` helpers. |
+| Project format | SwiftPM package + packaging script producing `Kynora.app` | No Xcode available. Trade-off: no XCUITest; critical workflows are covered by headless integration tests that drive the real view models + real database. |
 | Concurrency | Swift 6 strict concurrency. Domain = `Sendable` value types. Persistence = one serial actor owning the SQLite handle. | No data races by construction; SQLite handle never crosses threads. |
 | Observability | `os.Logger` structured logging per subsystem | Zero-cost when disabled, visible in Console.app. |
 | `@State` | `@ViewState`, a wrapper over SwiftUI's `State` property wrapper | In the macOS 26 SDK `@State` is a **macro** whose `SwiftUIMacros` plugin ships only with Xcode. The underlying `State` property wrapper is still in the SDK and SwiftUI traverses nested `DynamicProperty` members, so the wrapper behaves identically. Renaming it back to `@State` in Xcode is a pure find-and-replace. |
 | Excel export | Own `XLSXKit` (OOXML writer: zip + deflate via `Compression`, CRC32) | No third-party dependency, no network fetch, full control of styles/conditional formatting needed for the Gantt sheet. Trade-off: we implement only the OOXML subset we need. |
 | Gantt in Excel | Cell-matrix Gantt (one column per day) + styles + conditional formatting + frozen panes | Renders in Excel/Numbers/LibreOffice with no chart runtime, stays editable by hand. Trade-off: not a native Excel "chart object" — but Excel has no built-in Gantt chart type anyway; this is the standard professional approach. |
-| Overdue detection | Derived at read time from `dueAt`/`plannedDate` vs now, never a stored status | A stored flag goes stale while the app sleeps. Delay *reasons* and state transitions are stored. |
+| Overdue detection | Derived at read time from `dueAt`/`plannedDay` vs now, never a stored status | A stored flag goes stale while the app sleeps. Delay *reasons* and state transitions are stored. |
+| Writes | One `PersistenceWriting.commit(_ ChangeSet)` per use case, executed as a single SQLite transaction; optional `preconditions` are checked inside it | A use case touches several tables (task + events + session + reminders). Doing it as one transaction means a failure never leaves half a change, and rules that depend on current data (at most `ConcurrencyPolicy.limit` running tasks) are checked race-free in the same transaction instead of read-then-write. |
+| Task state | `TaskLifecycle` state machine returns a `TaskMutation` (new task + events + session start/stop); services only persist it | Every status change — including reschedule and unplan — goes through one table of allowed transitions, so illegal states and a timeline that drifts from reality are impossible. Field edits from the UI arrive as a `TaskPatch` with only the changed fields, so a stale copy can never overwrite status. |
+| Days | `EpochDay` = days since the Gregorian date 1970-01-01 of the *wall-calendar* date | A stored day must not move when the user changes time zone or uses a non-Gregorian calendar; wall-clock times are applied with `date(bySettingHour:…)`, so 09:00 stays 09:00 on DST days. |
+| Settings | One JSON document in the `settings` table, decoded key by key with defaults for anything missing | Adding a preference needs no migration, and settings saved by an older version keep every value the user set — a strict decoder would fail on the first missing key and silently reset them all. |
 | Menu-bar presence | `MenuBarExtra(isInserted:)` + a single `Window` scene (not `WindowGroup`) | `isInserted` binds straight to a settings flag, so the status item follows the user's preference without extra state plumbing. `Window` guarantees exactly one main window, so `openWindow(id:)` from the status item always brings the existing one forward instead of risking a duplicate. |
 | Quit-on-close | Explicit `NSApplicationDelegate.applicationShouldTerminateAfterLastWindowClosed`, not the platform default | The default differs by app shape and is easy to get backwards; implementing it explicitly, driven by a settings flag, makes "stay running in the menu bar" a deliberate, testable choice rather than an accident of AppKit defaults. |
-| Launch at login | `ServiceManagement.SMAppService.mainApp`, read fresh from the system rather than cached in `AppSettings` | The OS — not our database — is the source of truth for whether login-item registration is actually in effect (the user can revoke it in System Settings without DaylOk knowing); storing a parallel boolean invites the two to disagree. |
-| Sample data | A fully separate `example.sqlite` file, chosen by a marker file read before any database opens (`DatabaseMode`), not rows mixed into the real database | An earlier version seeded demo rows directly into the user's own database and tracked them for later removal. That works, but any bug in the tracking leaves demo rows stranded in real data forever — which is exactly what happened once, by hand, before this existed. A separate file makes that class of bug structurally impossible: nothing ever reads or writes the real database while viewing examples. Trade-off: switching takes a relaunch, the same as restoring a backup. |
+| Launch at login | `ServiceManagement.SMAppService.mainApp`, read fresh from the system rather than cached in `AppSettings` | The OS — not our database — is the source of truth for whether login-item registration is actually in effect (the user can revoke it in System Settings without Kynora knowing); storing a parallel boolean invites the two to disagree. |
+| Sample data | A fully separate `example.sqlite` file, chosen by a marker file read before any database opens (`DatabaseMode`), not rows mixed into the real database | An earlier version seeded demo rows directly into the user's own database and tracked them for later removal. That works, but any bug in the tracking leaves demo rows stranded in real data forever — which is exactly what happened once, by hand, before this existed. A separate file makes that class of bug structurally impossible: nothing ever reads or writes the real database while viewing examples. Trade-off: switching takes a relaunch. |
 
 Module names dropped their old `Daylog` prefix (`DaylogDomain` → `Domain`, `DaylogPersistence` → `Persistence`, `DaylogServices` → `Services`, `DaylogUI` → `UI`): the folder already says which app it belongs to, and the short names read better in imports.
 
 ## 2. Module graph
 
 ```
-DaylOk (executable, @main)          composition root + DI container
+Kynora (executable, @main)          composition root + DI container
   └── UI                            SwiftUI views + @Observable view models
         └── Services                notifications, export, backup, app coordinators
               ├── XLSXKit           OOXML/zip writer (pure, no deps)
@@ -38,43 +42,55 @@ Dependency rule: arrows point **inward only**. `Domain` imports nothing but `Fou
 Business logic never imports SwiftUI; views never touch SQL.
 
 ### Domain
-Entities (`WorkTask`, `Category`, `WorkSession`, `TaskEvent`, `Note`, `DailyPlan`, `RecurrenceTemplate`, `Reminder`), value objects (`Priority`, `TaskStatus`, `RecurrenceRule`, `Workload`), repository **protocols**, and the engines:
+Entities (`WorkTask`, `TaskCategory`, `WorkSession`, `TaskEvent`, `Note`, `DailyPlan`, `RecurrenceTemplate`, `Reminder`, `TaskAttachment`, `AppSettings`), value objects (`Priority`, `TaskStatus`, `RecurrenceRule`, `EpochDay`, typed `Identifier<…>` IDs), repository **protocols** plus `PersistenceWriting`/`ChangeSet`, and the engines:
 
+- `TaskLifecycle` (+ `TaskLifecycle+Planning`) — the task state machine: transition, reschedule, unplan.
+- `ConcurrencyPolicy` — how many tasks may run at once (`AppSettings.maxRunningTasks`, default 2, 1–5) and what starting one more requires. Exceeding it throws the typed `RunningLimitReached`, which carries the running tasks so the UI can ask which one to stop.
 - `RecurrenceEngine` — occurrence math (DST/midnight safe, calendar injected).
-- `WorkloadPlanner` — capacity, overload/conflict/deadline-risk warnings.
+- `WorkloadPlanner` — capacity, remaining time today, overload/conflict/deadline-risk warnings.
+- `ScheduleLanePacker` — packs overlapping scheduled tasks into lanes for the day timeline.
+- `TodayPlanBuilder` / `DailyReviewBuilder` — the Today Planning buckets and the end-of-day review.
 - `RecommendationEngine` — historical pattern mining → recurrence suggestions.
 - `TaskScheduler` — priority ordering + overdue/delay classification.
-- `ReminderPolicy` — which reminders a task earns, per priority.
+- `ReminderPolicy` — which reminders a task earns; per-priority values live on `Priority`.
 - `ProductivityAnalyzer` — daily/weekly/monthly statistics.
-- `TaskSuggestionEngine` — infers type/priority/duration for Quick Add.
-- `NaturalInputParser` — parses "tomorrow 3pm", "!!", "~30m", "every weekday" out of the title.
+- `TaskSuggestionEngine` — infers category/priority/duration for Quick Add (whole-word keyword matching).
+- `NaturalInputParser` — a list of `TokenRecognizer`s that read "tomorrow at 3pm", "!high", "~30m", "#category", "by friday", "every weekday" out of the title.
 
-All engines are `struct`s with injected `TimeSource` (now + calendar) — deterministic in tests.
+All engines are `struct`s that take `calendar` + `now` (or a `TimeSource`) — deterministic in tests.
 
 ### Persistence
-`SQLiteDatabase` (serial actor) + `Migrator` (versioned, forward-only) + one repository per aggregate.
-`BackupService` (file-level snapshot + restore), `ArchiveCodec` (JSON export/import).
+`SQLiteDatabase` (actor owning one connection: WAL and `foreign_keys` verified on open, prepared-statement cache, bound parameters only, escaped LIKE patterns), `Migrator` (versioned, forward-only; each migration and its `user_version` bump in one transaction), one store per aggregate built on `TableMapping`, with batch lookups (`tasks(ids:)`, `sessions(taskIDs:)`, …).
+`DatabaseStack` wires the stores and the `PersistenceWriting` implementation. `BackupService`: backup = `VACUUM INTO` snapshot; restore = validate a copy (`integrity_check`, schema version) and only then copy it into the live connection with `sqlite3_backup` (`AppEnvironment.restoreBackup` then reloads settings, reminders and recurring occurrences, so no relaunch is needed); JSON archive (version 2) export/import in one transaction. `LegacyDataMigration` moves data from the app's previous name (`DaylOk/daylok.sqlite`) on first launch.
 
 ### Services
-`NotificationService` (UserNotifications, permission-tolerant), `ReminderScheduler`, `OverdueMonitor`,
-`ExportService` (report model → XLSXKit workbook), `AttachmentService` (files behind `TaskAttachment`
-rows), `ScreenshotCaptureService` (`/usr/sbin/screencapture -i`), `AppEnvironment` (DI container).
+Use cases: `TaskService` (capture, `edit(TaskPatch)`, start/pause/complete with the running-task limit, notes, attachments), `PlanningService`, `RecurringService`, `CategoryService`, plus the read-only `TaskQueries` the UI uses. Infrastructure: `NotificationService` (UserNotifications, permission-tolerant; `RecordingNotificationService` for tests), `ReminderScheduler`, `OverdueMonitor`, `ExportService` + `ReportWorkbookBuilder` (report model → XLSXKit workbook, fixed `en_US_POSIX`/Gregorian formatting so the same data gives the same bytes), `AnalyticsService`, `AttachmentService` (files behind `TaskAttachment` rows), `ScreenshotCaptureService` (`/usr/sbin/screencapture -i`), `LoginItemService`, `DatabaseMode`, `DemoData`. `AppEnvironment` is the DI container: it builds every service once (`.live()` / `.inMemory()`); the repositories themselves (`stack`) are `internal`, so the UI cannot reach them. Services depend on protocols (`NotificationDelivering`, `ReminderPlanning`, `AttachmentStoring`, `OverdueNotifying`).
 
 ### UI
-One folder per feature; every screen has a `@Observable` view model that depends only on domain protocols.
+One folder per feature. A single `@MainActor @Observable` `AppModel` is shared by the main window and the menu bar; it is composed of `Router` (destination, selection, sheets), `ErrorPresenter`, `RunningClock` and `MainWindowActivator`. Mutations go through `app.perform { … }` (logs, shows errors, bumps `dataVersion`); task actions use `TaskCommand` + `app.run(_:on:)`; screens reload with `.task(id:)`. Feature screens with real state have small `@Observable` models that read through `environment.queries` and the services. Shared components: `TaskList`, `TaskRow`, `TaskContextMenu`, `Card`, `DayTimelineView`, `WorkloadMeter`; colours come from `Theme`.
 
 ## 3. Database schema (SQLite, `user_version` migrations)
 
+Abridged from `Persistence/SQLite/Migrations.swift` (the source of truth):
+
 ```sql
-categories(id TEXT PK, name TEXT UNIQUE NOT NULL, color_hex TEXT, symbol TEXT,
+-- v1
+categories(id TEXT PK, name TEXT NOT NULL UNIQUE COLLATE NOCASE, color_hex TEXT, symbol TEXT,
            sort_order INT, is_archived INT, created_at REAL)
+
+recurrence_templates(id TEXT PK, title TEXT, details TEXT,
+                     category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+                     priority INT, estimated_minutes INT, rule TEXT,      -- JSON
+                     scheduled_start_minutes INT, is_active INT, source TEXT,
+                     last_generated_day INT, created_at REAL)
 
 tasks(id TEXT PK, title TEXT NOT NULL, details TEXT,
       category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
       category_name_snapshot TEXT,          -- history survives category deletion
       priority INT, status TEXT,
-      planned_date REAL, scheduled_start REAL, due_at REAL,
-      estimated_minutes INT, completion_percent INT,
+      planned_day INT,                      -- EpochDay
+      scheduled_start_minutes INT,          -- wall-clock minutes from midnight
+      due_at REAL, estimated_minutes INT, completion_percent INT,
       recurrence_rule TEXT,                 -- JSON
       template_id TEXT REFERENCES recurrence_templates(id) ON DELETE SET NULL,
       occurrence_key TEXT,                  -- UNIQUE(template_id, occurrence_key) → no duplicates
@@ -82,27 +98,24 @@ tasks(id TEXT PK, title TEXT NOT NULL, details TEXT,
       created_at REAL, updated_at REAL, completed_at REAL, cancelled_at REAL)
 
 work_sessions(id TEXT PK, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
-              started_at REAL, ended_at REAL, seconds INT, note TEXT)
+              started_at REAL, ended_at REAL, note TEXT)     -- ended_at NULL = running
 
 task_events(id TEXT PK, task_id TEXT, kind TEXT, at REAL,
-            from_status TEXT, to_status TEXT, payload TEXT)   -- append-only timeline
+            from_status TEXT, to_status TEXT, detail TEXT)   -- append-only timeline
 
 notes(id TEXT PK, task_id TEXT, day INT, kind TEXT, body TEXT, created_at REAL)
 
 daily_plans(day INT PK, capacity_minutes INT, confirmed_at REAL,
             reviewed_at REAL, summary TEXT, blockers TEXT)
 
-daily_plan_items(day INT, task_id TEXT, order_index INT, planned_minutes INT,
-                 PRIMARY KEY(day, task_id))
-
-recurrence_templates(id TEXT PK, title TEXT, category_id TEXT, priority INT,
-                     estimated_minutes INT, rule TEXT, is_active INT,
-                     source TEXT, last_generated_day INT, created_at REAL)
+daily_plan_items(day INT, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+                 order_index INT, planned_minutes INT,
+                 PRIMARY KEY(day, task_id))      -- currently unused; order lives in tasks.plan_order
 
 recommendation_decisions(signature TEXT PK, decision TEXT, decided_at REAL)
 
 reminders(id TEXT PK, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
-          fire_at REAL, kind TEXT, delivered_at REAL)
+          fire_at REAL, kind TEXT, delivered_at REAL)   -- delivered overdue nudges are kept so they never repeat
 
 settings(key TEXT PK, value TEXT)
 
@@ -110,14 +123,17 @@ settings(key TEXT PK, value TEXT)
 attachments(id TEXT PK, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
             kind TEXT, display_name TEXT, stored_name TEXT,
             byte_size INT, created_at REAL)
+
+-- v3
+CREATE INDEX idx_sessions_running ON work_sessions(started_at) WHERE ended_at IS NULL;
 ```
-`day` columns are epoch-day integers in the user's calendar → timezone-stable day bucketing.
-Indices: `tasks(planned_date)`, `tasks(status)`, `tasks(due_at)`, `tasks(template_id)`,
-`work_sessions(task_id)`, `task_events(task_id, at)`, `notes(day)`, `reminders(fire_at)`,
-`attachments(task_id)`.
+`day`/`planned_day` columns are `EpochDay` integers (Gregorian wall-calendar date) → stable when the time zone or calendar changes.
+Indices: `tasks(planned_day)`, `tasks(status)`, `tasks(due_at)`, `tasks(category_id)`, `tasks(updated_at)`,
+`work_sessions(task_id)`, `work_sessions(started_at)`, running sessions (v3), `task_events(task_id, at)`, `task_events(at)`,
+`notes(task_id)`, `notes(day)`, `reminders(fire_at)`, `reminders(task_id)`, `attachments(task_id)`.
 
 `attachments` is metadata only — `stored_name` names a file under
-`<Application Support>/DaylOk/Attachments/<task_id>/`, written and read by
+`<Application Support>/Kynora/Attachments/<task_id>/`, written and read by
 `AttachmentService` (Services), never by SQL. Keeping the bytes off the
 database means a 20 MB screenshot doesn't inflate a SQLite backup the way an
 embedded BLOB would, and the two can be reasoned about separately: a row with
@@ -133,7 +149,9 @@ a file with no row is reclaimed the next time its task is deleted.
 - Deleting a task is the one exception to "nothing is really deleted": it
   cascades its sessions and attachment rows, and `TaskService.delete` removes
   the attachment *files* too — a task's attachments have no meaning without
-  the task, unlike a category name or a recurring rule's history.
+  the task, unlike a category name or a recurring rule's history. Its OS
+  notifications are cancelled *before* the delete, because the cascade removes
+  the reminder rows that name them.
 
 ## 4. Navigation
 
@@ -148,19 +166,22 @@ Sidebar                  Shortcut
  Reports & Analytics     ⌘7
  Settings                ⌘,
 Quick Add (anywhere)     ⌘N
-Search / filter          ⌘F
-Start/Pause timer        ⌘⏎ on selection
-Complete task            ⌘D
-Export                   ⌘E
-Menu bar status item     Working-on task, today's queue, Quick Add,
-                         Open DaylOk, Daily Review, Settings, Quit
+Daily Review             ⇧⌘R
+Export (opens Reports)   ⌘E
+Close task detail        Esc
+Menu bar status item     Working-on tasks, today's queue, Quick Add,
+                         Open Kynora, Daily Review, Settings, Quit (⌘Q)
 ```
-Three-column `NavigationSplitView`: sidebar → list → detail inspector.
+`NavigationSplitView` with the sidebar and the selected screen; selecting a
+task opens a fixed-width (360 pt) detail panel beside the screen (`taskDetailPanel()`),
+recreated per task so drafts never carry over. Start/pause/complete live on
+each row, in the context menu and in the detail panel, all through `TaskCommand`.
 The menu bar status item is a second, independent entry point into the same
 `AppModel`/`AppEnvironment` — see `MenuBarContentView` — so it never drifts
-out of sync with the window.
+out of sync with the window; errors raised there are shown even when the
+window is closed.
 
-Work notes live where the work is: each task's detail inspector has its own
+Work notes live where the work is: each task's detail panel has its own
 progress-note thread and activity timeline (`TaskDetailView`). There is
 deliberately no separate top-level "notes" page aggregating everything —
 a note with no task is a daily summary or blocker, and those already have a
@@ -170,7 +191,7 @@ home in the Daily Review.
 
 1. **Capture (seconds):** ⌘N → type title → engine suggests category/priority/duration/recurrence from history and from natural-language tokens in the title → ⏎. Task lands in Inbox.
 2. **Today Planning:** open Today Planning → six review buckets (yesterday's incomplete, due today, high priority, recurring due, upcoming deadlines, recommendations) → add with one click → reorder → workload meter warns on overload/conflict/deadline risk → Confirm Plan. Stays useful after the morning: once the workday is under way, a live "time left today" card (`WorkloadPlanner.remainingCapacity`) tracks what's left of the clock against what's still open, and flags the tasks that realistically won't make it in.
-3. **Execution:** the Workload screen orders the list by priority & plan order and draws today's scheduled tasks as a Gantt-style timeline (`DayTimelineView`) — overlapping times are packed into separate lanes and flagged, the same conflict a `PlanWarning.scheduleConflict` already calls out in text. Start/Pause/Resume accumulates `work_sessions` → progress notes and file/screenshot attachments append to the task → Complete (always explicit, never automatic).
+3. **Execution:** the Workload screen orders the list by priority & plan order and draws today's scheduled tasks as a Gantt-style timeline (`DayTimelineView`) — overlapping times are packed into separate lanes and flagged, the same conflict a `PlanWarning.scheduleConflict` already calls out in text. Start/Pause/Resume accumulates `work_sessions` (two tasks at once by default, configurable in Settings; starting one more asks which one to stop) → progress notes and file/screenshot attachments append to the task → Complete (always explicit, never automatic).
 4. **Reminders:** every planned task is given reminders by `ReminderPolicy` (critical gets start + pre-deadline + overdue; low gets deadline only), scheduled through `UNUserNotificationCenter`.
 5. **Daily review:** end of day → completed/incomplete/delayed, planned vs actual, blockers, delay reasons, one-click carry-over to tomorrow (preserving history and incrementing `carried_over_count`).
 6. **Report:** Reports → pick range → Export .xlsx → 4 sheets incl. Gantt.
@@ -190,19 +211,20 @@ home in the Daily Review.
 | 9 | Today Planning (renamed from Morning Planning, now live all day with a time-remaining check), notes folded into the task detail | ✅ |
 | 10 | Today renamed to Workload with a Gantt-style day timeline (lane-packed schedule conflicts), task attachments (files + screenshots) | ✅ |
 | 11 | Sample data moved to a fully separate, switchable example database instead of rows mixed into the real one | ✅ |
+| 12 | Rebrand to Kynora ("Track Your Day. Grow Every Day."); data folder moved from `DaylOk/` on first launch (`LegacyDataMigration`) | ✅ |
 
 ## 7. Testing strategy
 
 | Layer | How it is covered |
 |---|---|
 | Engines (recurrence, workload, priority, mining, parser) | Pure unit tests with an injected fixed clock and a DST-bearing calendar (`Europe/Berlin`). |
-| Persistence | Real SQLite (in-memory and on-disk): round-trips, query building, cascade rules, migrations, restart durability, archive import/export. |
-| Services | End-to-end journeys over the real database with a hand-driven clock and a recording notification double. |
-| Export | Workbook structure, cell values and individual Gantt cells; plus container-level checks (ZIP signature, XML escaping, Excel date serials). |
-| UI | No XCUITest exists without Xcode. Critical workflows are covered at the view-model/service layer, and `DAYLOK_SNAPSHOT_DIR` drives the real app through every screen and captures each one — a render-and-load check of the whole UI. |
+| Persistence | Real SQLite (in-memory and on-disk): round-trips, query building, cascade rules, migrations (including a migration failing mid-way), restart durability, backup/restore (including rejecting a non-SQLite file), archive round-trip and atomic import, LIKE escaping, the legacy DaylOk data move. |
+| Services | End-to-end journeys over the real database with a hand-driven clock and a recording notification double: running-task limit under concurrent starts, notifications cancelled on delete, overdue nudges sent once, atomic plan confirmation. |
+| Export | Workbook structure, cell values and individual Gantt cells; plus container-level checks (ZIP signature, XML escaping, Excel date serials, NaN cells, long text, formula quoting) and byte-identical output across locales and calendars. |
+| UI | No XCUITest exists without Xcode. Critical workflows are covered at the view-model/service layer, and `KYNORA_SNAPSHOT_DIR` drives the real app through every screen and captures each one — a render-and-load check of the whole UI. |
 
 Edge cases with dedicated tests: tasks crossing midnight, daylight-saving
-transitions, month-end clamping for monthly rules, duplicate-free recurring
+transitions (wall-clock times on DST days), the same day number in every time zone and calendar, month-end clamping for monthly rules, duplicate-free recurring
 generation, overdue reclassification, carry-over history, multiple work
 sessions on one task, settings propagation, application restart, and both
 empty and large (720-task) exports.

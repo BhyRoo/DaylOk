@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "DaylOk",
+    name: "Kynora",
     platforms: [.macOS(.v15)],
     products: [
-        .executable(name: "DaylOk", targets: ["DaylOk"]),
+        .executable(name: "Kynora", targets: ["Kynora"]),
     ],
     targets: [
         // Pure business core. Imports Foundation only.
@@ -24,7 +24,7 @@ let package = Package(
         .target(name: "UI", dependencies: ["Domain", "Services"]),
 
         // Composition root / app entry point.
-        .executableTarget(name: "DaylOk", dependencies: ["UI", "Services"]),
+        .executableTarget(name: "Kynora", dependencies: ["UI", "Services", "Persistence"]),
 
         .testTarget(name: "DomainTests", dependencies: ["Domain"]),
         .testTarget(name: "PersistenceTests", dependencies: ["Persistence", "Domain"]),

@@ -3,3 +3,7 @@ build/
 .swiftpm/
 .DS_Store
 *.xcuserstate
+
+# Local git backups — never part of the project
+.git-backup/
+repository.git/

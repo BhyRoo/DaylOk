@@ -5,7 +5,7 @@ import Domain
 /// Owns the database file, applies migrations, seeds first-run data and vends
 /// the repositories. This is the only type the composition root needs to know.
 public final class DatabaseStack: Sendable {
-    private static let logger = Logger(subsystem: "com.daylok.app", category: "database")
+    private static let logger = Logger(subsystem: "com.kynora.app", category: "database")
 
     public let database: SQLiteDatabase
     public let tasks: TaskStore
@@ -71,7 +71,7 @@ public final class DatabaseStack: Sendable {
         let base = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first ?? URL(fileURLWithPath: NSHomeDirectory())
-        return base.appendingPathComponent("DaylOk/daylok.sqlite")
+        return base.appendingPathComponent("Kynora/kynora.sqlite")
     }
 
     public func close() async {

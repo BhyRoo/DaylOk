@@ -11,8 +11,8 @@ public struct Workbook: Sendable {
 
     public init(
         sheets: [Worksheet] = [],
-        title: String = "DaylOk Report",
-        creator: String = "DaylOk",
+        title: String = "Kynora Report",
+        creator: String = "Kynora",
         calendar: Calendar = .current
     ) {
         self.sheets = sheets
@@ -113,7 +113,7 @@ struct WorkbookWriter {
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" \
         xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">
-        <Application>DaylOk</Application>
+        <Application>Kynora</Application>
         </Properties>
         """
     }

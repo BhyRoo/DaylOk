@@ -51,7 +51,7 @@ public protocol NotificationDelivering: Sendable {
 
 /// macOS `UserNotifications` implementation.
 public final class UserNotificationService: NotificationDelivering {
-    private let logger = Logger(subsystem: "com.daylok.app", category: "notifications")
+    private let logger = Logger(subsystem: "com.kynora.app", category: "notifications")
     private let center: UNUserNotificationCenter?
 
     public init() {

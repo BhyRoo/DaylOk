@@ -46,7 +46,7 @@ public struct RootView: View {
                 .frame(minWidth: 720, minHeight: 560)
         }
         .alert(
-            "Maximum \(app.pendingStart?.limit ?? ConcurrencyPolicy.maxRunningTasks) tasks running",
+            "Maximum \(app.pendingStart?.limit ?? app.environment.tasks.maxRunningTasks) tasks running",
             isPresented: Binding(
                 get: { app.pendingStart != nil },
                 set: { if !$0 { app.pendingStart = nil } }

@@ -20,7 +20,7 @@ public struct Migration: Sendable {
 }
 
 public struct Migrator: Sendable {
-    private let logger = Logger(subsystem: "com.daylok.app", category: "migrator")
+    private let logger = Logger(subsystem: "com.kynora.app", category: "migrator")
     private let migrations: [Migration]
 
     public init(migrations: [Migration] = Migrator.all) {

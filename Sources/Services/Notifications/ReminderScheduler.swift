@@ -9,7 +9,7 @@ import Domain
 /// show "what will notify me today" without querying the notification daemon,
 /// and so a restore from backup can rebuild them.
 public struct ReminderScheduler: ReminderPlanning, OverdueNotifying {
-    private let logger = Logger(subsystem: "com.daylok.app", category: "reminders")
+    private let logger = Logger(subsystem: "com.kynora.app", category: "reminders")
     private let reminders: any ReminderRepository
     private let tasks: any TaskRepository
     private let delivery: any NotificationDelivering

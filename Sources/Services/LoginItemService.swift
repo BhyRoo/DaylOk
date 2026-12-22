@@ -2,9 +2,9 @@ import Foundation
 import ServiceManagement
 
 /// Thin wrapper over `SMAppService` so the Settings screen can offer
-/// "Open DaylOk at login" without knowing the underlying API shape.
+/// "Open Kynora at login" without knowing the underlying API shape.
 ///
-/// DaylOk is a regular, non-sandboxed app bundle, so it registers *itself* as
+/// Kynora is a regular, non-sandboxed app bundle, so it registers *itself* as
 /// a login item — no separate helper target is needed (that limitation only
 /// applied to the older `SMLoginItemSetEnabled` API).
 public enum LoginItemService: Sendable {
@@ -37,7 +37,7 @@ public enum LoginItemService: Sendable {
     }
 
     /// Deep-links to the Login Items pane, for when the user needs to
-    /// approve DaylOk after registering it.
+    /// approve Kynora after registering it.
     public static func openSystemSettings() {
         SMAppService.openSystemSettingsLoginItems()
     }

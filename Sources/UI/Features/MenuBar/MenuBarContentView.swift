@@ -28,7 +28,7 @@ final class MenuBarModel {
 
 /// What the menu bar status item shows.
 ///
-/// DaylOk keeps running after its window closes (see Settings → General), so
+/// Kynora keeps running after its window closes (see Settings → General), so
 /// this menu is the one place the day stays visible and actionable — what is
 /// running right now, what else is queued, and one tap to start, pause or
 /// finish — without reopening the main window.
@@ -43,7 +43,7 @@ public struct MenuBarContentView: View {
     public var body: some View {
         Group {
             if !model.running.isEmpty {
-                Section("Working on (\(model.running.count)/\(ConcurrencyPolicy.maxRunningTasks))") {
+                Section("Working on (\(model.running.count)/\(app.environment.tasks.maxRunningTasks))") {
                     ForEach(model.running, id: \.task.id) { running in
                         Text(running.task.title)
                         Text(elapsedLabel(running.session))
@@ -72,12 +72,12 @@ public struct MenuBarContentView: View {
 
             Divider()
             Button("Quick Add…", systemImage: "plus") { showQuickAdd() }
-            Button("Open DaylOk", systemImage: "arrow.up.forward.app") { bringMainWindowForward() }
+            Button("Open Kynora", systemImage: "arrow.up.forward.app") { bringMainWindowForward() }
             Button("Daily Review…", systemImage: "moon.stars") { showDailyReview() }
             Divider()
             Button("Settings…", systemImage: "gearshape") { openSettings() }
             Divider()
-            Button("Quit DaylOk", systemImage: "power") { NSApp.terminate(nil) }
+            Button("Quit Kynora", systemImage: "power") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         }
         // Reload after every change anywhere in the app, so the menu never
@@ -106,10 +106,10 @@ public struct MenuBarContentView: View {
     /// Brings the main window in front of every app, creating it first if it
     /// was fully closed.
     ///
-    /// `openWindow(id:)` alone only reorders DaylOk's own windows relative to
+    /// `openWindow(id:)` alone only reorders Kynora's own windows relative to
     /// each other — it never activates the app, so when another app is
     /// frontmost the window can end up open but hidden behind it. Activating
-    /// first, then reusing the live window DaylOk already tracks, fixes that;
+    /// first, then reusing the live window Kynora already tracks, fixes that;
     /// `openWindow` is only the fallback for the genuinely-closed case.
     private func bringMainWindowForward() {
         app.bringMainWindowToFront()

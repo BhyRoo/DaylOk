@@ -10,11 +10,11 @@ import Services
 /// *own* window into a bitmap. That makes this both a way to look at the UI
 /// and a genuine end-to-end check that every screen renders with real data.
 ///
-/// Enabled by setting `DAYLOK_SNAPSHOT_DIR`; the app seeds demo data into a
+/// Enabled by setting `KYNORA_SNAPSHOT_DIR`; the app seeds demo data into a
 /// temporary database, walks the sidebar, and quits.
 public enum WindowSnapshots {
     public static var requestedDirectory: URL? {
-        ProcessInfo.processInfo.environment["DAYLOK_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0) }
+        ProcessInfo.processInfo.environment["KYNORA_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0) }
     }
 
     @MainActor

@@ -7,7 +7,7 @@ import Domain
 /// It reads through the repositories and runs the domain planners; it holds no
 /// state of its own, so two screens showing the same day can never disagree.
 public struct PlanningService: Sendable {
-    private let logger = Logger(subsystem: "com.daylok.app", category: "planning")
+    private let logger = Logger(subsystem: "com.kynora.app", category: "planning")
     private let tasks: any TaskRepository
     private let sessions: any WorkSessionRepository
     private let notes: any NoteRepository

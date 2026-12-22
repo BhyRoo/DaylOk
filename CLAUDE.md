@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-DaylOk is a native macOS 15+ day-planning app (SwiftUI, SwiftPM, Swift 6.2 strict concurrency, local SQLite, no third-party dependencies). This machine has only the Command Line Tools — there is no Xcode, so no `.xcodeproj`, asset catalogs or String Catalog pipeline.
+Kynora is a native macOS 15+ day-planning app (SwiftUI, SwiftPM, Swift 6.2 strict concurrency, local SQLite, no third-party dependencies). This machine has only the Command Line Tools — there is no Xcode, so no `.xcodeproj`, asset catalogs or String Catalog pipeline.
 
 ## Commands
 
@@ -10,13 +10,13 @@ DaylOk is a native macOS 15+ day-planning app (SwiftUI, SwiftPM, Swift 6.2 stric
 swift build                                  # build everything
 ./Scripts/test.sh                            # full test suite (swift-testing)
 ./Scripts/test.sh --filter EpochDayTests     # one suite or test (args pass through to `swift test`)
-swift run DaylOk                             # run unbundled: no icon, no notifications
-./Scripts/package.sh                         # build/DaylOk.app (release, ad-hoc signed; needed for notifications)
+swift run Kynora                             # run unbundled: no icon, no notifications
+./Scripts/package.sh                         # build/Kynora.app (release, ad-hoc signed; needed for notifications)
 ```
 
 - **Always use `Scripts/test.sh`, not plain `swift test`**: without Xcode the swift-testing macro plugin path must be passed explicitly, and plain `swift test` fails with "plugin for module 'TestingMacros' not found".
 - There is no linter/formatter configured.
-- Debug entry points via env vars on the app binary: `DAYLOK_SNAPSHOT_DIR=build/snapshots` (seeds a temp demo DB, renders every screen to PNG, quits — the way to "see" the UI without Xcode), `DAYLOK_SNAPSHOT_EMPTY`, `DAYLOK_NOTIFICATION_SELFTEST=1` (end-to-end notification check; needs the packaged bundle).
+- Debug entry points via env vars on the app binary: `KYNORA_SNAPSHOT_DIR=build/snapshots` (seeds a temp demo DB, renders every screen to PNG, quits — the way to "see" the UI without Xcode), `KYNORA_SNAPSHOT_EMPTY`, `KYNORA_NOTIFICATION_SELFTEST=1` (end-to-end notification check; needs the packaged bundle).
 - `git commit` is GPG-signed in this user's config and prompts for a passphrase; don't create commits in scratch copies without `-c commit.gpgsign=false`.
 
 ## Architecture
@@ -24,7 +24,7 @@ swift run DaylOk                             # run unbundled: no icon, no notifi
 Module graph (dependencies point inward only):
 
 ```
-DaylOk (executable, composition root)
+Kynora (executable, composition root)
   └── UI            SwiftUI views + @Observable models
         └── Services     use cases, notifications, export, AppEnvironment (DI)
               ├── XLSXKit      dependency-free ZIP + OOXML writer
@@ -32,12 +32,12 @@ DaylOk (executable, composition root)
                     └── Domain     entities, engines, repository protocols (Foundation only)
 ```
 
-Module names have no `Daylog` prefix (renamed from `DaylogDomain` etc.); the product name is **DaylOk**, and user-facing text should say DaylOk.
+Module names have no `Daylog` prefix (renamed from `DaylogDomain` etc.). The product is **Kynora** — tagline "Track Your Day. Grow Every Day.", a daily activity & progress tracker; brand voice is premium, minimal, positive and productive. It was previously called DaylOk: bundle id is now `com.kynora.app`, data lives in `~/Library/Application Support/Kynora/kynora.sqlite`, and `LegacyDataMigration` (Persistence) moves an old `DaylOk/daylok.sqlite` folder there once at launch — keep the legacy names in that file only.
 
 Key cross-cutting ideas that span several files:
 
 - **Functional core, imperative shell.** Domain engines are pure `Sendable` structs that take `calendar` + `now` (or a `TimeSource`) and never call `Date()`. `TaskLifecycle` is the state machine (`TaskStatus.allowedTransitions`): it returns a `TaskMutation` (new task + events + session start/stop) instead of writing anything. Every status change must go through it (`transition`, `reschedule`, `unplan` in `TaskLifecycle+Planning.swift`).
-- **One write path (Unit of Work).** Services persist through `PersistenceWriting.commit(_ changes: ChangeSet)`, which `DatabaseStack`'s writer executes as a single SQLite transaction. `ChangeSet` can carry `preconditions` (e.g. `.openSessionsAtMost(n)`) checked inside the same transaction — that is how the running-task limit (`ConcurrencyPolicy`, default 2) is enforced race-free. The labelled `commit(tasks:events:…)` / `apply(...)` forms are conveniences that build a `ChangeSet`. Repository `save`/`delete` methods exist, but multi-row changes belong in a `ChangeSet`.
+- **One write path (Unit of Work).** Services persist through `PersistenceWriting.commit(_ changes: ChangeSet)`, which `DatabaseStack`'s writer executes as a single SQLite transaction. `ChangeSet` can carry `preconditions` (e.g. `.openSessionsAtMost(n)`) checked inside the same transaction — that is how the running-task limit (`ConcurrencyPolicy`, from `AppSettings.maxRunningTasks`, default 2) is enforced race-free. The labelled `commit(tasks:events:…)` / `apply(...)` forms are conveniences that build a `ChangeSet`. Repository `save`/`delete` methods exist, but multi-row changes belong in a `ChangeSet`.
 - **Task edits** go through `TaskService.edit(id, TaskPatch)` (only changed fields; priority/day changes routed via the lifecycle). `update(_ task:)` is deprecated — a whole-task save from a stale UI copy can overwrite status.
 - **Days are `EpochDay` integers** = days since Gregorian 1970-01-01 of the *wall-calendar date*, independent of time zone and calendar system (`Calendar.epochDay(for:)` / `date(from:)` in `Domain/Support/TimeSource.swift`). Wall-clock times use `date(day:minutesFromMidnight:)` (DST-correct). Never do day math with raw seconds.
 - **Persistence**: `SQLiteDatabase` is an actor owning one connection (WAL, `foreign_keys` verified on open, prepared-statement cache). Stores conform to the generic `TableMapping` (`Persistence/SQLite/TableMapping.swift`) for upsert SQL and row decoding; values are always bound (`SQLValue`), LIKE patterns escaped via `LikePattern`. Repositories expose batch lookups (`tasks(ids:)`, `sessions(taskIDs:)`, …) — use them instead of per-row loops.
@@ -46,11 +46,12 @@ Key cross-cutting ideas that span several files:
 - **DI**: `AppEnvironment` (Services) builds every service once (`.live(...)` or `.inMemory()` for tests). The UI must not touch `environment.stack` (it is `internal`); reads go through `environment.queries` (`Services/Queries/TaskQueries.swift`) or service methods. Services depend on protocols (`NotificationDelivering`, `ReminderPlanning`, `AttachmentStoring`, `OverdueNotifying`) so tests can substitute doubles such as `RecordingNotificationService`.
 - **UI**: a single `@MainActor @Observable AppModel` injected with `.environment(app)` into the main `Window` and the `MenuBarExtra`, composed of `Router` (destination/selection/sheets), `ErrorPresenter`, `RunningClock` and `MainWindowActivator` (`UI/AppState/`). Mutations go through `app.perform { … }` (logs, surfaces errors, bumps `dataVersion`); screens reload with `.task(id: app.dataVersion)`. Task actions use `TaskCommand` + `app.run(_:on:)` rather than re-implementing start/pause/complete in each view. Colours come from `Theme`; reusable lists use `TaskList`.
 - **Export**: `ExportService` snapshots a `ReportData`, and `ReportWorkbookBuilder` turns it into an XLSXKit workbook deterministically (fixed `en_US_POSIX`/Gregorian formatting in `ReportFormatting.swift`, so the same data gives the same bytes).
-- **Sample data** lives in a separate `example.sqlite` selected by `DatabaseMode` before any DB opens — never mixed into the user's `daylok.sqlite`.
+- **Settings** are one JSON document decoded key by key (`AppSettings.init(from:)`): when adding a preference, add it to `CodingKeys` and the decoder with a default — never rely on synthesized `Codable`, or older saved settings reset. Restore/import go through `AppEnvironment.restoreBackup` / `importArchive`, which reload settings and reminders live.
+- **Sample data** lives in a separate `example.sqlite` selected by `DatabaseMode` before any DB opens — never mixed into the user's `kynora.sqlite`.
 
 ## Tests
 
-`DomainTests` (pure engines, fixed clock, DST-bearing `Europe/Berlin` calendar via `Fixture` in `Support.swift`), `PersistenceTests` (real SQLite, in-memory and on-disk), `ExportTests` (ZIP/XLSX bytes, determinism), `WorkflowTests` (end-to-end journeys over `AppEnvironment.inMemory()` with a hand-driven clock and the recording notification double). There is no UI test target; UI changes can only be checked by build, tests and `DAYLOK_SNAPSHOT_DIR` snapshots.
+`DomainTests` (pure engines, fixed clock, DST-bearing `Europe/Berlin` calendar via `Fixture` in `Support.swift`), `PersistenceTests` (real SQLite, in-memory and on-disk), `ExportTests` (ZIP/XLSX bytes, determinism), `WorkflowTests` (end-to-end journeys over `AppEnvironment.inMemory()` with a hand-driven clock and the recording notification double). There is no UI test target; UI changes can only be checked by build, tests and `KYNORA_SNAPSHOT_DIR` snapshots.
 
 ## Docs
 

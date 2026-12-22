@@ -5,7 +5,7 @@ import Testing
 
 private func temporaryDatabaseURL(_ label: String) -> URL {
     URL(fileURLWithPath: NSTemporaryDirectory())
-        .appendingPathComponent("daylok-\(label)-\(UUID().uuidString)/daylok.sqlite")
+        .appendingPathComponent("kynora-\(label)-\(UUID().uuidString)/kynora.sqlite")
 }
 
 private func cleanUp(_ url: URL) {

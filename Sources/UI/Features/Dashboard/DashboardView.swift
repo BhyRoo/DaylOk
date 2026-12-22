@@ -73,7 +73,10 @@ struct DashboardView: View {
         Card {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Welcome to DaylOk").font(.title2.weight(.semibold))
+                    Text("Welcome to Kynora").font(.title2.weight(.semibold))
+                    Text("Track Your Day. Grow Every Day.")
+                        .font(.headline)
+                        .foregroundStyle(.tint)
                     Text("Record work in seconds; plan and track it as the day goes on.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -144,7 +147,7 @@ struct DashboardView: View {
                 } label: {
                     Label("Enable reminders", systemImage: "bell.badge")
                 }
-                .help("DaylOk uses macOS notifications for deadlines and overdue work")
+                .help("Kynora uses macOS notifications for deadlines and overdue work")
             }
             Button { app.destination = .todayPlanning } label: {
                 Label("Plan today", systemImage: "sun.horizon")

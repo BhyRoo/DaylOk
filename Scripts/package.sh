@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds DaylOk and assembles a runnable macOS application bundle.
+# Builds Kynora and assembles a runnable macOS application bundle.
 #
 # There is no Xcode on this machine, so the bundle is assembled by hand from
 # the SwiftPM product: binary, Info.plist, icon, and an ad-hoc signature (which
@@ -8,8 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-release}"
-APP_NAME="DaylOk"
-BUNDLE_ID="com.daylok.app"
+APP_NAME="Kynora"
+BUNDLE_ID="com.kynora.app"
 VERSION="1.1.0"
 BUILD="7"
 DEST="build/${APP_NAME}.app"
@@ -22,7 +22,7 @@ echo "▸ Assembling ${DEST}…"
 rm -rf "${DEST}"
 mkdir -p "${DEST}/Contents/MacOS" "${DEST}/Contents/Resources"
 cp "${BINARY}" "${DEST}/Contents/MacOS/${APP_NAME}"
-cp Resources/DaylOk.icns "${DEST}/Contents/Resources/DaylOk.icns"
+cp Resources/Kynora.icns "${DEST}/Contents/Resources/Kynora.icns"
 
 cat > "${DEST}/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -36,7 +36,7 @@ cat > "${DEST}/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>${BUILD}</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleIconFile</key><string>DaylOk</string>
+    <key>CFBundleIconFile</key><string>Kynora</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key><true/>

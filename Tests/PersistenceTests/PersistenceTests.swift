@@ -200,7 +200,7 @@ struct PersistenceTests {
     @Test("Data survives closing and reopening the database file")
     func survivesRestart() async throws {
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("daylok-restart-\(UUID().uuidString)/daylok.sqlite")
+            .appendingPathComponent("kynora-restart-\(UUID().uuidString)/kynora.sqlite")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 
         let stack = try await DatabaseStack.open(at: url)

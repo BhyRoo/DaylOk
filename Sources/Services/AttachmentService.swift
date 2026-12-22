@@ -24,7 +24,7 @@ public protocol AttachmentStoring: Sendable {
 /// removed — kept separate from `AttachmentStore` so the DB layer never has
 /// to know what a file system is.
 public struct AttachmentService: AttachmentStoring {
-    private static let logger = Logger(subsystem: "com.daylok.app", category: "attachments")
+    private static let logger = Logger(subsystem: "com.kynora.app", category: "attachments")
 
     private let store: any AttachmentRepository
     public let rootDirectory: URL
@@ -48,7 +48,7 @@ public struct AttachmentService: AttachmentStoring {
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first ?? URL(fileURLWithPath: NSHomeDirectory())
         let folderName = mode == .example ? "ExampleAttachments" : "Attachments"
-        return base.appendingPathComponent("DaylOk/\(folderName)")
+        return base.appendingPathComponent("Kynora/\(folderName)")
     }
 
     public func attachments(taskID: TaskID) async throws -> [TaskAttachment] {

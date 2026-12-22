@@ -1,7 +1,7 @@
 import Foundation
 import Persistence
 
-/// Which SQLite file DaylOk currently points at: the user's real data, or a
+/// Which SQLite file Kynora currently points at: the user's real data, or a
 /// disposable, fully separate example database seeded with sample data.
 ///
 /// Earlier, "sample data" meant inserting demo rows alongside the user's own

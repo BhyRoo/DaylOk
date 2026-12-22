@@ -8,7 +8,7 @@ import Domain
 /// writes it atomically, and reminders are re-planned afterwards — so no view
 /// has to remember the three steps.
 public struct TaskService: Sendable {
-    private let logger = Logger(subsystem: "com.daylok.app", category: "tasks")
+    private let logger = Logger(subsystem: "com.kynora.app", category: "tasks")
     private let tasks: any TaskRepository
     private let categories: any CategoryRepository
     private let sessions: any WorkSessionRepository
@@ -20,7 +20,8 @@ public struct TaskService: Sendable {
     private let attachments: any AttachmentStoring
     private let timeSource: any TimeSource
     private let settings: any SettingsProviding
-    private let concurrency: ConcurrencyPolicy
+    /// A fixed policy (tests); `nil` follows `AppSettings.maxRunningTasks`.
+    private let fixedConcurrency: ConcurrencyPolicy?
 
     public init(
         tasks: any TaskRepository,
@@ -34,7 +35,7 @@ public struct TaskService: Sendable {
         attachments: any AttachmentStoring,
         timeSource: any TimeSource,
         settings: any SettingsProviding,
-        concurrency: ConcurrencyPolicy = .default
+        concurrency: ConcurrencyPolicy? = nil
     ) {
         self.tasks = tasks
         self.categories = categories
@@ -47,10 +48,19 @@ public struct TaskService: Sendable {
         self.attachments = attachments
         self.timeSource = timeSource
         self.settings = settings
-        self.concurrency = concurrency
+        self.fixedConcurrency = concurrency
     }
 
-    /// How many tasks may run at once under the injected policy.
+    /// The running-task rule in force right now: the user's setting unless a
+    /// fixed policy was injected.
+    private var concurrency: ConcurrencyPolicy {
+        let range = AppSettings.runningTaskLimitRange
+        return fixedConcurrency ?? ConcurrencyPolicy(
+            limit: min(max(settings.current.maxRunningTasks, range.lowerBound), range.upperBound)
+        )
+    }
+
+    /// How many tasks may run at once.
     public var maxRunningTasks: Int { concurrency.limit }
 
     private var lifecycle: TaskLifecycle { TaskLifecycle(calendar: timeSource.calendar) }

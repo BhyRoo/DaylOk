@@ -4,7 +4,7 @@ import Domain
 /// Generates a realistic few weeks of work.
 ///
 /// Used by the snapshot tool and available behind a menu item so a new user
-/// can see what a populated DaylOk looks like before committing their own data.
+/// can see what a populated Kynora looks like before committing their own data.
 ///
 /// Every task and standalone note it creates is recorded in a small manifest
 /// file (never in the database — this is purely a local bookkeeping detail,

@@ -5,7 +5,7 @@ import Domain
 
 /// Gathers the records a report covers and writes the Excel workbook.
 public struct ExportService: Sendable {
-    private let logger = Logger(subsystem: "com.daylok.app", category: "export")
+    private let logger = Logger(subsystem: "com.kynora.app", category: "export")
     private let tasks: any TaskRepository
     private let sessions: any WorkSessionRepository
     private let events: any TaskEventRepository
@@ -112,7 +112,7 @@ public struct ExportService: Sendable {
         return url
     }
 
-    /// Suggested file name, e.g. `DaylOk-Weekly-2026-12-17.xlsx`. The stamp
+    /// Suggested file name, e.g. `Kynora-Weekly-2026-12-17.xlsx`. The stamp
     /// is always Gregorian ASCII digits, whatever the user's locale.
     public func suggestedFileName(for range: ReportRange) -> String {
         let stamp = timeSource.now.formatted(ReportFormatting(for: timeSource.calendar).isoDay)
@@ -123,6 +123,6 @@ public struct ExportService: Sendable {
         case .custom: "Range"
         case .all: "History"
         }
-        return "DaylOk-\(label)-\(stamp).xlsx"
+        return "Kynora-\(label)-\(stamp).xlsx"
     }
 }

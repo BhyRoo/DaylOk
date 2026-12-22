@@ -16,7 +16,7 @@ public struct OverdueSnapshot: Sendable {
 ///
 /// Nothing here mutates a task: a missed plan is reported, never auto-resolved.
 public struct OverdueMonitor: Sendable {
-    private let logger = Logger(subsystem: "com.daylok.app", category: "overdue")
+    private let logger = Logger(subsystem: "com.kynora.app", category: "overdue")
     private let tasks: any TaskRepository
     private let notifier: any OverdueNotifying
     private let timeSource: any TimeSource

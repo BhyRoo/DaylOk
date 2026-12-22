@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates Resources/DaylOk.icns from Resources/icon.svg.
+# Regenerates Resources/Kynora.icns from Resources/icon.svg.
 #
 # No Xcode is available on this machine, so there is no Asset Catalog / Icon
 # Composer pipeline. `sips` rasterizes the SVG at each required pixel size
@@ -9,8 +9,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SRC="Resources/icon.svg"
-ICONSET="build/DaylOk.iconset"
-OUT="Resources/DaylOk.icns"
+ICONSET="build/Kynora.iconset"
+OUT="Resources/Kynora.icns"
 
 rm -rf "${ICONSET}"
 mkdir -p "${ICONSET}"

@@ -27,10 +27,9 @@ public struct SettingsView: View {
         }
         .frame(width: 560, height: 430)
         .alert("Backup restored", isPresented: $isRestoreConfirmationShown) {
-            Button("Relaunch now") { AppRelauncher.relaunch() }
-            Button("Later", role: .cancel) {}
+            Button("OK", role: .cancel) {}
         } message: {
-            Text("DaylOk needs to relaunch to load the restored data.")
+            Text("Your data, settings and reminders now match the backup.")
         }
         .task {
             guard !isLoaded else { return }
@@ -47,7 +46,7 @@ public struct SettingsView: View {
     /// view model) is built once around one open database.
     ///
     /// This relaunches immediately rather than asking the user to "quit and
-    /// reopen": DaylOk deliberately keeps running in the menu bar when its
+    /// reopen": Kynora deliberately keeps running in the menu bar when its
     /// window closes, so a user who just closes the window never actually
     /// quits — and would keep seeing the old database indefinitely.
     private func switchDatabase(to mode: DatabaseMode) {
@@ -65,18 +64,18 @@ public struct SettingsView: View {
     private var generalTab: some View {
         Form {
             Section("Menu bar") {
-                Toggle("Show DaylOk in the menu bar", isOn: binding(\.showsMenuBarExtra))
+                Toggle("Show Kynora in the menu bar", isOn: binding(\.showsMenuBarExtra))
                 Toggle("Keep running when the window is closed", isOn: binding(\.keepsRunningWhenWindowClosed))
                 Text(
                     draft.keepsRunningWhenWindowClosed
-                        ? "Closing the window leaves DaylOk running — reopen it from the menu bar or the Dock icon."
-                        : "Closing the window quits DaylOk, like an ordinary app."
+                        ? "Closing the window leaves Kynora running — reopen it from the menu bar or the Dock icon."
+                        : "Closing the window quits Kynora, like an ordinary app."
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
             Section("Login") {
-                Toggle("Open DaylOk at login", isOn: Binding(
+                Toggle("Open Kynora at login", isOn: Binding(
                     get: { launchAtLogin },
                     set: { setLaunchAtLogin($0) }
                 ))
@@ -138,6 +137,8 @@ public struct SettingsView: View {
                         value: binding(\.maxCriticalTasksPerDay), in: 1...10)
                 Stepper("At most \(draft.maxHighPriorityTasksPerDay) high-priority tasks a day",
                         value: binding(\.maxHighPriorityTasksPerDay), in: 1...20)
+                Stepper("Work on at most \(draft.maxRunningTasks) tasks at once",
+                        value: binding(\.maxRunningTasks), in: AppSettings.runningTaskLimitRange)
             }
             Section("Recurring suggestions") {
                 Stepper("Need at least \(draft.recommendationMinimumOccurrences) occurrences",
@@ -299,7 +300,7 @@ public struct SettingsView: View {
 
     private func backup() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "DaylOk-backup.sqlite"
+        panel.nameFieldStringValue = "Kynora-backup.sqlite"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task { await app.perform { try await app.environment.backup.backup(to: url) } }
@@ -312,14 +313,18 @@ public struct SettingsView: View {
         Task {
             // Only report success when the restore actually went through —
             // `perform` has already surfaced the error otherwise.
-            let restored = await app.perform { try await app.environment.backup.restore(from: url) }
-            if restored { isRestoreConfirmationShown = true }
+            let restored = await app.perform { try await app.environment.restoreBackup(from: url) }
+            if restored {
+                await app.reloadCategories()
+                draft = app.settings
+                isRestoreConfirmationShown = true
+            }
         }
     }
 
     private func exportArchive() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "DaylOk-archive.json"
+        panel.nameFieldStringValue = "Kynora-archive.json"
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
@@ -338,9 +343,12 @@ public struct SettingsView: View {
         Task {
             let imported = await app.perform {
                 let data = try Data(contentsOf: url)
-                try await app.environment.backup.importArchive(data)
+                try await app.environment.importArchive(data)
             }
-            if imported { await app.reloadCategories() }
+            if imported {
+                await app.reloadCategories()
+                draft = app.settings
+            }
         }
     }
 }

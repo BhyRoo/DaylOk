@@ -96,7 +96,7 @@ struct ReportDeterminismTests {
         #expect(texts.contains("April 2026"))
         #expect(!texts.contains { $0.contains("Maret") })
         #expect(texts.contains { $0.contains("28 Mar 2026 to 3 Apr 2026") })
-        #expect(workbook.title == "Custom range report — DaylOk")
+        #expect(workbook.title == "Custom range report — Kynora")
     }
 
     @Test("Export formatting ignores the calendar's locale and system")

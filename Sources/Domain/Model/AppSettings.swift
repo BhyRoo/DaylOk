@@ -25,13 +25,19 @@ public struct AppSettings: Hashable, Codable, Sendable {
     public var recommendationWindowDays: Int
     public var recurringGenerationHorizonDays: Int
 
-    /// Whether the DaylOk status item is shown in the menu bar.
+    /// Whether the Kynora status item is shown in the menu bar.
     public var showsMenuBarExtra: Bool
-    /// When true, closing the window leaves DaylOk running in the menu bar
+    /// When true, closing the window leaves Kynora running in the menu bar
     /// instead of quitting — matching the menu-bar-companion pattern most
     /// background-friendly Mac apps use. When false, closing the last window
     /// behaves like an ordinary app and quits.
     public var keepsRunningWhenWindowClosed: Bool
+
+    /// How many tasks may run at the same time (see `ConcurrencyPolicy`).
+    public var maxRunningTasks: Int
+
+    /// Allowed range for `maxRunningTasks`.
+    public static let runningTaskLimitRange = 1...5
 
     public init(
         workdayStartMinutes: Int = 9 * 60,
@@ -54,7 +60,8 @@ public struct AppSettings: Hashable, Codable, Sendable {
         recommendationWindowDays: Int = 42,
         recurringGenerationHorizonDays: Int = 14,
         showsMenuBarExtra: Bool = true,
-        keepsRunningWhenWindowClosed: Bool = true
+        keepsRunningWhenWindowClosed: Bool = true,
+        maxRunningTasks: Int = ConcurrencyPolicy.maxRunningTasks
     ) {
         self.workdayStartMinutes = workdayStartMinutes
         self.workdayEndMinutes = workdayEndMinutes
@@ -77,6 +84,45 @@ public struct AppSettings: Hashable, Codable, Sendable {
         self.recurringGenerationHorizonDays = recurringGenerationHorizonDays
         self.showsMenuBarExtra = showsMenuBarExtra
         self.keepsRunningWhenWindowClosed = keepsRunningWhenWindowClosed
+        self.maxRunningTasks = maxRunningTasks
+    }
+
+    // MARK: - Coding
+
+    /// Decodes key by key, falling back to the default for anything missing.
+    /// Settings saved by an older version (before a preference existed) must
+    /// keep every value the user did set — synthesized `Codable` would fail
+    /// on the first missing key and the store would reset *all* of them.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let fallback = AppSettings.default
+        self = fallback
+        workdayStartMinutes = try container.decodeIfPresent(Int.self, forKey: .workdayStartMinutes) ?? fallback.workdayStartMinutes
+        workdayEndMinutes = try container.decodeIfPresent(Int.self, forKey: .workdayEndMinutes) ?? fallback.workdayEndMinutes
+        defaultEstimateMinutes = try container.decodeIfPresent(Int.self, forKey: .defaultEstimateMinutes) ?? fallback.defaultEstimateMinutes
+        maxCriticalTasksPerDay = try container.decodeIfPresent(Int.self, forKey: .maxCriticalTasksPerDay) ?? fallback.maxCriticalTasksPerDay
+        maxHighPriorityTasksPerDay = try container.decodeIfPresent(Int.self, forKey: .maxHighPriorityTasksPerDay) ?? fallback.maxHighPriorityTasksPerDay
+        workingWeekdays = try container.decodeIfPresent(Set<Weekday>.self, forKey: .workingWeekdays) ?? fallback.workingWeekdays
+        notificationsEnabled = try container.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? fallback.notificationsEnabled
+        taskStartRemindersEnabled = try container.decodeIfPresent(Bool.self, forKey: .taskStartRemindersEnabled) ?? fallback.taskStartRemindersEnabled
+        deadlineRemindersEnabled = try container.decodeIfPresent(Bool.self, forKey: .deadlineRemindersEnabled) ?? fallback.deadlineRemindersEnabled
+        overdueRemindersEnabled = try container.decodeIfPresent(Bool.self, forKey: .overdueRemindersEnabled) ?? fallback.overdueRemindersEnabled
+        morningPlanningReminderEnabled = try container.decodeIfPresent(Bool.self, forKey: .morningPlanningReminderEnabled) ?? fallback.morningPlanningReminderEnabled
+        morningPlanningMinutes = try container.decodeIfPresent(Int.self, forKey: .morningPlanningMinutes) ?? fallback.morningPlanningMinutes
+        dailyReviewReminderEnabled = try container.decodeIfPresent(Bool.self, forKey: .dailyReviewReminderEnabled) ?? fallback.dailyReviewReminderEnabled
+        dailyReviewMinutes = try container.decodeIfPresent(Int.self, forKey: .dailyReviewMinutes) ?? fallback.dailyReviewMinutes
+        deadlineLeadMinutes = try container.decodeIfPresent(Int.self, forKey: .deadlineLeadMinutes) ?? fallback.deadlineLeadMinutes
+        recommendationMinimumOccurrences = try container.decodeIfPresent(Int.self, forKey: .recommendationMinimumOccurrences) ?? fallback.recommendationMinimumOccurrences
+        recommendationConfidence = try container.decodeIfPresent(Double.self, forKey: .recommendationConfidence) ?? fallback.recommendationConfidence
+        recommendationWindowDays = try container.decodeIfPresent(Int.self, forKey: .recommendationWindowDays) ?? fallback.recommendationWindowDays
+        recurringGenerationHorizonDays = try container.decodeIfPresent(Int.self, forKey: .recurringGenerationHorizonDays) ?? fallback.recurringGenerationHorizonDays
+        showsMenuBarExtra = try container.decodeIfPresent(Bool.self, forKey: .showsMenuBarExtra) ?? fallback.showsMenuBarExtra
+        keepsRunningWhenWindowClosed = try container.decodeIfPresent(Bool.self, forKey: .keepsRunningWhenWindowClosed) ?? fallback.keepsRunningWhenWindowClosed
+        maxRunningTasks = try container.decodeIfPresent(Int.self, forKey: .maxRunningTasks) ?? fallback.maxRunningTasks
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case workdayStartMinutes, workdayEndMinutes, defaultEstimateMinutes, maxCriticalTasksPerDay, maxHighPriorityTasksPerDay, workingWeekdays, notificationsEnabled, taskStartRemindersEnabled, deadlineRemindersEnabled, overdueRemindersEnabled, morningPlanningReminderEnabled, morningPlanningMinutes, dailyReviewReminderEnabled, dailyReviewMinutes, deadlineLeadMinutes, recommendationMinimumOccurrences, recommendationConfidence, recommendationWindowDays, recurringGenerationHorizonDays, showsMenuBarExtra, keepsRunningWhenWindowClosed, maxRunningTasks
     }
 
     public static let `default` = AppSettings()

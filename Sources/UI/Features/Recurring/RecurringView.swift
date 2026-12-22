@@ -81,7 +81,7 @@ struct RecurringView: View {
                     EmptyStateView(
                         systemImage: "repeat",
                         title: model.isLoading ? "Loading…" : "No recurring work yet",
-                        message: "DaylOk watches what you actually repeat and suggests rules. You can also create one by hand.",
+                        message: "Kynora watches what you actually repeat and suggests rules. You can also create one by hand.",
                         actionTitle: "Create a rule",
                         action: { model.isCreating = true }
                     )
