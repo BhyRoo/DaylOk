@@ -143,7 +143,7 @@ public struct RecurringService: Sendable {
         if removeFutureOccurrences {
             let today = timeSource.today
             let future = try await tasks.tasks(matching: TaskQuery(templateID: templateID)).filter { task in
-                guard task.status == .planned || task.status == .inbox, let day = task.plannedDay else { return false }
+                guard task.status == .planned || task.status == .backlog, let day = task.plannedDay else { return false }
                 return day > today
             }
             // Withdraw the notifications while the reminder rows still exist;

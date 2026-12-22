@@ -62,20 +62,16 @@ struct TaskRow: View {
     var actualMinutes: Int?
     var isRunning: Bool = false
     var showsPlannedDay: Bool = false
+    /// Show the completion checkbox column.
+    var showsCompletion = false
+    /// What the checkbox does; `nil` while the task is not started yet.
     var onToggleComplete: (() -> Void)?
     var onStartPause: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            if let onToggleComplete {
-                Button(action: onToggleComplete) {
-                    Image(systemName: task.status == .completed ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 16))
-                        .foregroundStyle(task.status == .completed ? Theme.success : Color.secondary)
-                }
-                .buttonStyle(.plain)
-                .help(task.status == .completed ? "Reopen task" : "Mark complete")
-                .accessibilityLabel(task.status == .completed ? "Reopen task" : "Mark complete")
+            if showsCompletion {
+                CompletionToggle(task: task, action: onToggleComplete)
             }
 
             VStack(alignment: .leading, spacing: 5) {
@@ -159,5 +155,48 @@ struct TaskRow: View {
     private func overrunColor(estimate: Int?, actual: Int) -> Color {
         guard let estimate, estimate > 0, actual > estimate + estimate / 4 else { return .secondary }
         return Theme.warning
+    }
+}
+
+/// The checkbox in front of a task. Work has to be started before it can be
+/// completed, so for a task not started yet it is a dashed, inactive circle;
+/// once started it completes; once closed it reopens.
+struct CompletionToggle: View {
+    var task: WorkTask
+    var action: (() -> Void)?
+
+    var body: some View {
+        if let action {
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .font(.system(size: 16))
+                    .foregroundStyle(color)
+            }
+            .buttonStyle(.plain)
+            .help(task.status.isOpen ? "Mark complete" : "Reopen task")
+            .accessibilityLabel(task.status.isOpen ? "Mark complete" : "Reopen task")
+        } else {
+            Image(systemName: "circle.dashed")
+                .font(.system(size: 16))
+                .foregroundStyle(.tertiary)
+                .help("Start this task first — it can be completed once started")
+                .accessibilityLabel("Not started")
+        }
+    }
+
+    private var symbol: String {
+        switch task.status {
+        case .completed: "checkmark.circle.fill"
+        case .cancelled: "xmark.circle.fill"
+        default: "circle"
+        }
+    }
+
+    private var color: Color {
+        switch task.status {
+        case .completed: Theme.success
+        case .inProgress, .paused: Color.accentColor
+        default: .secondary
+        }
     }
 }

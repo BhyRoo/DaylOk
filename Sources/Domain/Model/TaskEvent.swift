@@ -17,6 +17,8 @@ public struct TaskEvent: Identifiable, Hashable, Codable, Sendable {
         case priorityChanged
         case reminderFired
         case generatedFromTemplate
+        case movedToTrash
+        case restoredFromTrash
     }
 
     public var id: EventID

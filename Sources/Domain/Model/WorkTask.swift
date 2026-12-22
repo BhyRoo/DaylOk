@@ -15,7 +15,7 @@ public struct WorkTask: Identifiable, Hashable, Codable, Sendable {
     public var categoryNameSnapshot: String?
     public var priority: Priority
     public var status: TaskStatus
-    /// The day the task is planned for (nil = unplanned, lives in the Inbox).
+    /// The day the task is planned for (nil = unplanned, lives in the Backlog).
     public var plannedDay: EpochDay?
     /// Optional wall-clock start on the planned day, as minutes from midnight.
     public var scheduledStartMinutes: Int?
@@ -34,6 +34,17 @@ public struct WorkTask: Identifiable, Hashable, Codable, Sendable {
     public var updatedAt: Date
     public var completedAt: Date?
     public var cancelledAt: Date?
+    /// When the task was moved to the Trash; `nil` for every live task.
+    /// A trashed task keeps its status, plan and history so it can be
+    /// restored exactly as it was.
+    public var deletedAt: Date?
+    /// The calendar event occurrence this task was created from, if any
+    /// (`CalendarEvent.id`). Lets the calendar show the event as "added" and
+    /// keeps a meeting from being added twice.
+    public var calendarEventID: String?
+    /// Weight of the task in story points (1, 2, 3, 5, 8, 13…). Completed
+    /// points per day make up the user's velocity.
+    public var points: Int?
 
     public init(
         id: TaskID = TaskID(),
@@ -42,7 +53,7 @@ public struct WorkTask: Identifiable, Hashable, Codable, Sendable {
         categoryID: CategoryID? = nil,
         categoryNameSnapshot: String? = nil,
         priority: Priority = .medium,
-        status: TaskStatus = .inbox,
+        status: TaskStatus = .backlog,
         plannedDay: EpochDay? = nil,
         scheduledStartMinutes: Int? = nil,
         dueAt: Date? = nil,
@@ -57,7 +68,10 @@ public struct WorkTask: Identifiable, Hashable, Codable, Sendable {
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         completedAt: Date? = nil,
-        cancelledAt: Date? = nil
+        cancelledAt: Date? = nil,
+        deletedAt: Date? = nil,
+        calendarEventID: String? = nil,
+        points: Int? = nil
     ) {
         self.id = id
         self.title = title
@@ -81,11 +95,17 @@ public struct WorkTask: Identifiable, Hashable, Codable, Sendable {
         self.updatedAt = updatedAt
         self.completedAt = completedAt
         self.cancelledAt = cancelledAt
+        self.deletedAt = deletedAt
+        self.calendarEventID = calendarEventID
+        self.points = points
     }
 }
 
 extension WorkTask {
     public var isOpen: Bool { status.isOpen }
+
+    /// Whether the task is in the Trash.
+    public var isTrashed: Bool { deletedAt != nil }
 
     /// Planned duration used by every workload calculation.
     public func plannedMinutes(default fallback: Int = 30) -> Int {

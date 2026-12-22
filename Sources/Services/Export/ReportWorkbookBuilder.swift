@@ -552,6 +552,8 @@ public struct ReportWorkbookBuilder: Sendable {
         case .priorityChanged: "Priority changed"
         case .reminderFired: "Reminder"
         case .generatedFromTemplate: "Generated from recurring rule"
+        case .movedToTrash: "Moved to Trash"
+        case .restoredFromTrash: "Restored from Trash"
         }
     }
 

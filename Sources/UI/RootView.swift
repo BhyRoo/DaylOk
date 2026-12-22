@@ -19,6 +19,14 @@ public struct RootView: View {
         } detail: {
             detail
                 .frame(minWidth: 620, minHeight: 520)
+                .overlay(alignment: .bottom) {
+                    if let trashed = app.recentlyTrashed {
+                        TrashUndoBanner(task: trashed)
+                            .padding(.bottom, 18)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.snappy, value: app.recentlyTrashed?.id)
         }
         .background(WindowAccessor { window in app.mainWindow = window })
         .environment(app)
@@ -38,6 +46,10 @@ public struct RootView: View {
         }
         .sheet(isPresented: $app.isQuickAddPresented) {
             QuickAddView()
+                .environment(app)
+        }
+        .sheet(item: $app.planningRequest) { request in
+            TodayPlanningSheet(request: request)
                 .environment(app)
         }
         .sheet(isPresented: $app.isReviewPresented) {
@@ -82,12 +94,12 @@ public struct RootView: View {
     private var detail: some View {
         switch app.destination {
         case .dashboard: DashboardView()
-        case .inbox: InboxView()
-        case .todayPlanning: TodayPlanningView()
-        case .workload: WorkloadView()
+        case .backlog: BacklogView()
+        case .today: TodayView()
         case .upcoming: UpcomingView()
         case .recurring: RecurringView()
         case .reports: ReportsView()
+        case .trash: TrashView()
         }
     }
 }
@@ -98,10 +110,11 @@ public struct RootView: View {
 final class SidebarCounts {
     private(set) var snapshot = SidebarCountsSnapshot()
 
-    var inbox: Int { snapshot.inbox }
+    var backlog: Int { snapshot.backlog }
     var today: Int { snapshot.today }
     var overdue: Int { snapshot.overdue }
     var upcoming: Int { snapshot.upcoming }
+    var trash: Int { snapshot.trash }
 
     func reload(_ app: AppModel) async {
         do {
@@ -117,9 +130,10 @@ final class SidebarCounts {
 
     func count(for destination: Destination) -> Int? {
         switch destination {
-        case .inbox: inbox > 0 ? inbox : nil
-        case .workload: today > 0 ? today : nil
+        case .backlog: backlog > 0 ? backlog : nil
+        case .today: today > 0 ? today : nil
         case .upcoming: upcoming > 0 ? upcoming : nil
+        case .trash: trash > 0 ? trash : nil
         default: nil
         }
     }
@@ -134,13 +148,16 @@ struct SidebarView: View {
 
         List(selection: $app.destination) {
             Section {
-                ForEach([Destination.dashboard, .todayPlanning, .workload]) { row($0) }
+                ForEach([Destination.dashboard, .today]) { row($0) }
             }
             Section("Work") {
-                ForEach([Destination.inbox, .upcoming, .recurring]) { row($0) }
+                ForEach([Destination.backlog, .upcoming, .recurring]) { row($0) }
             }
             Section("Insight") {
                 ForEach([Destination.reports]) { row($0) }
+            }
+            Section {
+                row(.trash)
             }
         }
         .listStyle(.sidebar)
@@ -148,7 +165,7 @@ struct SidebarView: View {
             VStack(spacing: 8) {
                 if counts.overdue > 0 {
                     Button {
-                        app.destination = .workload
+                        app.destination = .today
                     } label: {
                         Label("\(counts.overdue) need attention", systemImage: "exclamationmark.triangle.fill")
                             .font(.caption.weight(.medium))
@@ -190,27 +207,78 @@ struct SidebarView: View {
 struct PageScaffold<Content: View, Toolbar: View>: View {
     var title: String
     var subtitle: String?
+    /// `false` pins the page to the window: the content gets the full height
+    /// (a chart that fills it) and scrolls inside itself instead.
+    var scrolls = true
     @ViewBuilder var toolbar: Toolbar
     @ViewBuilder var content: Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Metrics.sectionSpacing) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.system(size: 22, weight: .semibold))
-                            .accessibilityAddTraits(.isHeader)
-                        if let subtitle {
-                            Text(subtitle).font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    toolbar
-                }
-                content
+        Group {
+            if scrolls {
+                ScrollView { page }
+            } else {
+                page.frame(maxHeight: .infinity, alignment: .top)
             }
-            .padding(Theme.Metrics.gutter)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: Theme.Metrics.sectionSpacing) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 22, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    if let subtitle {
+                        Text(subtitle).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                toolbar
+            }
+            content
+        }
+        .padding(Theme.Metrics.gutter)
+    }
+}
+
+/// "Moved to Trash — Undo", shown for a few seconds after a delete.
+struct TrashUndoBanner: View {
+    @Environment(AppModel.self) private var app
+    var task: WorkTask
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "trash")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("Moved “\(task.title)” to Trash")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Button("Undo") { app.send(.restoreFromTrash, to: task.id) }
+                .buttonStyle(.borderless)
+                .fontWeight(.semibold)
+                .keyboardShortcut("z", modifiers: .command)
+            Button {
+                app.recentlyTrashed = nil
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Dismiss")
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.hairline))
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+        .frame(maxWidth: 520)
+        .task(id: task.id) {
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled, app.recentlyTrashed?.id == task.id { app.recentlyTrashed = nil }
+        }
     }
 }

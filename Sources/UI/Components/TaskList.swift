@@ -35,9 +35,10 @@ struct TaskList<Trailing: View>: View {
                         actualMinutes: options.actualMinutes[task.id],
                         isRunning: options.runningTaskIDs.contains(task.id),
                         showsPlannedDay: options.showsPlannedDay,
-                        onToggleComplete: options.showsCompletionToggle
-                            ? { app.send(.toggleCompletion(task), to: task.id) }
-                            : nil,
+                        showsCompletion: options.showsCompletionToggle,
+                        onToggleComplete: TaskCommand.toggleCompletion(task).map { command in
+                            { app.send(command, to: task.id) }
+                        },
                         onStartPause: options.showsStartPause
                             ? { app.send(.startOrPause(task), to: task.id) }
                             : nil

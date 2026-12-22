@@ -33,9 +33,9 @@ public struct PlanStore: DailyPlanRepository {
 
 extension PlanStore: TableMapping {
     static let table = "daily_plans"
-    static let columns = ["day", "capacity_minutes", "confirmed_at", "reviewed_at", "summary", "blockers"]
+    static let columns = ["day", "capacity_minutes", "confirmed_at", "reviewed_at", "summary", "blockers", "workday_start", "workday_end", "overtime_minutes"]
     static let conflictTarget = "day"
-    static let updatedColumns = ["capacity_minutes", "confirmed_at", "reviewed_at", "summary", "blockers"]
+    static let updatedColumns = ["capacity_minutes", "confirmed_at", "reviewed_at", "summary", "blockers", "workday_start", "workday_end", "overtime_minutes"]
 
     static func values(_ plan: DailyPlan) -> [SQLValue] {
         [
@@ -45,6 +45,9 @@ extension PlanStore: TableMapping {
             .date(plan.reviewedAt),
             .text(plan.summary),
             .text(plan.blockers),
+            .int(plan.workdayStartMinutes),
+            .int(plan.workdayEndMinutes),
+            .int(plan.overtimeMinutes),
         ]
     }
 
@@ -55,7 +58,10 @@ extension PlanStore: TableMapping {
             confirmedAt: row.date("confirmed_at"),
             reviewedAt: row.date("reviewed_at"),
             summary: row.string("summary") ?? "",
-            blockers: row.string("blockers") ?? ""
+            blockers: row.string("blockers") ?? "",
+            workdayStartMinutes: row.int("workday_start"),
+            workdayEndMinutes: row.int("workday_end"),
+            overtimeMinutes: row.int("overtime_minutes")
         )
     }
 }

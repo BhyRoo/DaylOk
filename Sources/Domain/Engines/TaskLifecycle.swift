@@ -38,6 +38,9 @@ public struct TaskLifecycle: Sendable {
         guard task.status != status else {
             return TaskMutation(task: task, events: [])
         }
+        if status == .completed, !task.status.hasStarted, task.status.isOpen {
+            throw DomainError.conflict("Start “\(task.title)” before completing it.")
+        }
         guard task.status.allowedTransitions.contains(status) else {
             throw DomainError.conflict("Cannot move a \(task.status.title) task to \(status.title).")
         }
@@ -54,8 +57,8 @@ public struct TaskLifecycle: Sendable {
             if updated.plannedDay == nil { updated.plannedDay = calendar.epochDay(for: now) }
         case .cancelled:
             updated.cancelledAt = now
-        case .inbox:
-            // The Inbox is "not on any day": a lingering day or start time
+        case .backlog:
+            // The Backlog is "not on any day": a lingering day or start time
             // would keep the task in a plan the user can no longer see it in.
             updated.completedAt = nil
             updated.cancelledAt = nil
@@ -115,7 +118,7 @@ public struct TaskLifecycle: Sendable {
     /// recorded as an event, never overwritten silently.
     ///
     /// Only open work can be moved — completed or cancelled tasks must be
-    /// reopened first. An Inbox task becomes `.planned` through `transition`,
+    /// reopened first. An Backlog task becomes `.planned` through `transition`,
     /// so the status change is validated and recorded like any other.
     public func reschedule(
         _ task: WorkTask,
@@ -137,7 +140,7 @@ public struct TaskLifecycle: Sendable {
         }
 
         var events: [TaskEvent] = []
-        if updated.status == .inbox {
+        if updated.status == .backlog {
             let planned = try transition(updated, to: .planned, at: now)
             updated = planned.task
             events = planned.events

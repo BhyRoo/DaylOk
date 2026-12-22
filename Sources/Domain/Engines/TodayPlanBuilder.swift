@@ -1,6 +1,6 @@
 import Foundation
 
-/// The six review buckets the Today Planning screen walks the user through.
+/// The review buckets the Today Planning sheet walks the user through.
 public struct TodayPlanProposal: Sendable {
     public let day: EpochDay
     public let carriedOver: [WorkTask]
@@ -8,6 +8,9 @@ public struct TodayPlanProposal: Sendable {
     public let highPriority: [WorkTask]
     public let recurringDue: [WorkTask]
     public let upcomingDeadlines: [WorkTask]
+    /// Everything else waiting in the Backlog, so planning never needs a
+    /// detour to another screen.
+    public let fromBacklog: [WorkTask]
     public let alreadyPlanned: [WorkTask]
     public let recommendations: [RecurrenceRecommendation]
 
@@ -18,6 +21,7 @@ public struct TodayPlanProposal: Sendable {
         highPriority: [WorkTask],
         recurringDue: [WorkTask],
         upcomingDeadlines: [WorkTask],
+        fromBacklog: [WorkTask] = [],
         alreadyPlanned: [WorkTask],
         recommendations: [RecurrenceRecommendation]
     ) {
@@ -27,13 +31,14 @@ public struct TodayPlanProposal: Sendable {
         self.highPriority = highPriority
         self.recurringDue = recurringDue
         self.upcomingDeadlines = upcomingDeadlines
+        self.fromBacklog = fromBacklog
         self.alreadyPlanned = alreadyPlanned
         self.recommendations = recommendations
     }
 
     public var suggestionCount: Int {
         carriedOver.count + dueToday.count + highPriority.count
-            + recurringDue.count + upcomingDeadlines.count
+            + recurringDue.count + upcomingDeadlines.count + fromBacklog.count
     }
 }
 
@@ -110,6 +115,14 @@ public struct TodayPlanBuilder: Sendable {
                 return dueDay > day && dueDay <= horizonEnd
             }
             .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
+        claimed.formUnion(upcoming.map(\.id))
+
+        // 6. The rest of the Backlog: undated work nobody has scheduled yet.
+        let fromBacklog = scheduler.activeOrder(
+            openTasks.filter { task in
+                !claimed.contains(task.id) && task.plannedDay == nil
+            }
+        )
 
         return TodayPlanProposal(
             day: day,
@@ -118,6 +131,7 @@ public struct TodayPlanBuilder: Sendable {
             highPriority: highPriority,
             recurringDue: recurringDue,
             upcomingDeadlines: upcoming,
+            fromBacklog: fromBacklog,
             alreadyPlanned: scheduler.activeOrder(plannedManually),
             recommendations: recommendations
         )

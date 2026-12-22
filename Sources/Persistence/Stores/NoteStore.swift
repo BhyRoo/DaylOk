@@ -18,13 +18,13 @@ public struct NoteStore: NoteRepository {
     }
 
     public func notes(day: EpochDay) async throws -> [Note] {
-        try await Self.fetch(database, "WHERE day = ? ORDER BY created_at", [.int(day.value)])
+        try await Self.fetch(database, "WHERE day = ?\(Self.liveTasksOnly) ORDER BY created_at", [.int(day.value)])
     }
 
     public func notes(in range: ClosedRange<Int>) async throws -> [Note] {
         try await Self.fetch(
             database,
-            "WHERE day BETWEEN ? AND ? ORDER BY day, created_at",
+            "WHERE day BETWEEN ? AND ?\(Self.liveTasksOnly) ORDER BY day, created_at",
             [.int(range.lowerBound), .int(range.upperBound)]
         )
     }
@@ -34,7 +34,7 @@ public struct NoteStore: NoteRepository {
     public func search(_ text: String, limit: Int) async throws -> [Note] {
         try await Self.fetch(
             database,
-            "WHERE body LIKE ? ESCAPE '\\' COLLATE NOCASE ORDER BY created_at DESC LIMIT ?",
+            "WHERE body LIKE ? ESCAPE '\\' COLLATE NOCASE\(Self.liveTasksOnly) ORDER BY created_at DESC LIMIT ?",
             [.text(LikePattern.contains(text)), .int(limit)]
         )
     }

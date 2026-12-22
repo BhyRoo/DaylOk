@@ -117,3 +117,12 @@ extension Array {
         stride(from: 0, to: count, by: size).map { self[$0..<Swift.min($0 + size, count)] }
     }
 }
+
+extension TableMapping {
+    /// Extra `WHERE` condition for tables with a `task_id` column: leaves out
+    /// rows that belong to a task in the Trash, so reports, the day timeline
+    /// and searches only see live work. Rows with no task are kept.
+    static var liveTasksOnly: String {
+        " AND (task_id IS NULL OR task_id NOT IN (SELECT id FROM tasks WHERE deleted_at IS NOT NULL))"
+    }
+}

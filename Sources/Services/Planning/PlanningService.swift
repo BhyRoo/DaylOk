@@ -64,13 +64,30 @@ public struct PlanningService: Sendable {
         )
     }
 
+    /// Story points per working day over the recent past, and today's
+    /// planned and finished points against it.
+    public func velocity(for day: EpochDay) async throws -> Velocity {
+        let completed = try await tasks.tasks(matching: TaskQuery(
+            statuses: [.completed],
+            plannedDayRange: day.adding(days: -60).value...day.value
+        ))
+        return VelocityCalculator.velocity(
+            day: day,
+            completed: completed,
+            planned: try await self.tasks(on: day),
+            settings: settings.current,
+            calendar: calendar
+        )
+    }
+
     /// Only meaningful for today: how much of the working day is actually
     /// left right now, and whether what's still open will fit in it.
     public func remainingCapacityToday() async throws -> RemainingCapacity {
         let planner = WorkloadPlanner(settings: settings.current, calendar: calendar)
         let scheduler = TaskScheduler(timeSource: timeSource, settings: settings.current)
         let openToday = scheduler.activeOrder(try await tasks(on: timeSource.today).filter(\.status.isOpen))
-        return planner.remainingCapacity(openTasksInPlanOrder: openToday, now: timeSource.now)
+        let hours = try await workingHours(for: timeSource.today)
+        return planner.remainingCapacity(openTasksInPlanOrder: openToday, now: timeSource.now, hours: hours)
     }
 
     public func workload(for day: EpochDay) async throws -> (workload: Workload, warnings: [PlanWarning]) {
@@ -100,7 +117,7 @@ public struct PlanningService: Sendable {
         day: EpochDay,
         reason: String? = nil
     ) async throws -> WorkTask {
-        guard let task = try await tasks.task(id: taskID) else {
+        guard let task = try await liveTask(taskID) else {
             throw DomainError.notFound(entity: "Task", id: taskID.rawValue)
         }
         let isCarryOver = task.plannedDay.map { $0 < day } ?? false
@@ -118,10 +135,10 @@ public struct PlanningService: Sendable {
     }
 
     /// Takes a task off a day without destroying anything: it returns to the
-    /// Inbox with its history intact. The status change goes through
+    /// Backlog with its history intact. The status change goes through
     /// `TaskLifecycle`, so the timeline records it.
     public func removeFromPlan(_ taskID: TaskID) async throws {
-        guard let task = try await tasks.task(id: taskID) else { return }
+        guard let task = try await liveTask(taskID) else { return }
         let mutation = try lifecycle.unplan(task, at: timeSource.now)
         try await writer.commit(ChangeSet(tasks: [mutation.task], events: mutation.events))
         await reminders.reschedule(for: mutation.task)
@@ -131,7 +148,7 @@ public struct PlanningService: Sendable {
     public func reorder(_ orderedIDs: [TaskID], on day: EpochDay) async throws {
         var updated: [WorkTask] = []
         for (index, id) in orderedIDs.enumerated() {
-            guard var task = try await tasks.task(id: id) else { continue }
+            guard var task = try await liveTask(id) else { continue }
             guard task.planOrder != index else { continue }
             task.planOrder = index
             task.updatedAt = timeSource.now
@@ -142,7 +159,7 @@ public struct PlanningService: Sendable {
     }
 
     public func setScheduledStart(_ taskID: TaskID, minutes: Int?) async throws {
-        guard var task = try await tasks.task(id: taskID) else { return }
+        guard var task = try await liveTask(taskID) else { return }
         task.scheduledStartMinutes = minutes
         task.updatedAt = timeSource.now
         try await writer.commit(tasks: [task])
@@ -150,7 +167,7 @@ public struct PlanningService: Sendable {
     }
 
     public func setEstimate(_ taskID: TaskID, minutes: Int?) async throws {
-        guard var task = try await tasks.task(id: taskID) else { return }
+        guard var task = try await liveTask(taskID) else { return }
         task.estimatedMinutes = minutes
         task.updatedAt = timeSource.now
         try await writer.commit(tasks: [task])
@@ -158,7 +175,7 @@ public struct PlanningService: Sendable {
 
     /// Commits the day. Confirmation is recorded, never inferred.
     ///
-    /// The plan and the promotion of its Inbox tasks to `.planned` are one
+    /// The plan and the promotion of its Backlog tasks to `.planned` are one
     /// commit, so a failure can never leave a confirmed day with unplanned work.
     @discardableResult
     public func confirmPlan(day: EpochDay, capacityMinutes: Int? = nil) async throws -> DailyPlan {
@@ -170,7 +187,7 @@ public struct PlanningService: Sendable {
 
         // Everything on a confirmed day is formally planned.
         var changes = ChangeSet(plans: [plan])
-        for task in try await tasks(on: day) where task.status == .inbox {
+        for task in try await tasks(on: day) where task.status == .backlog {
             changes.record(
                 try lifecycle.transition(task, to: .planned, at: now, detail: "Plan confirmed"),
                 now: now
@@ -184,6 +201,23 @@ public struct PlanningService: Sendable {
 
     public func plan(for day: EpochDay) async throws -> DailyPlan? {
         try await plans.plan(day: day)
+    }
+
+    /// The day's working hours: its plan's own, or the settings' default.
+    public func workingHours(for day: EpochDay) async throws -> WorkingHours {
+        try await plans.plan(day: day)?.workingHours(settings: settings.current)
+            ?? WorkingHours(settings: settings.current)
+    }
+
+    /// Moves one day's hours (a late start, a longer day) and allows overtime
+    /// on it; `nil` returns the day to the settings. Capacity follows.
+    @discardableResult
+    public func setWorkingHours(_ hours: WorkingHours?, for day: EpochDay) async throws -> DailyPlan {
+        var plan = try await plans.plan(day: day)
+            ?? DailyPlan(day: day, capacityMinutes: settings.current.dailyCapacityMinutes)
+        plan.setWorkingHours(hours, settings: settings.current)
+        try await writer.commit(plans: [plan])
+        return plan
     }
 
     public func setCapacity(_ minutes: Int, for day: EpochDay) async throws {
@@ -231,7 +265,7 @@ public struct PlanningService: Sendable {
         var events: [TaskEvent] = []
         var order = try await nextPlanOrder(day: day)
         for id in taskIDs {
-            guard let task = try await tasks.task(id: id), task.status.isOpen else { continue }
+            guard let task = try await liveTask(id), task.status.isOpen else { continue }
             var mutation = try lifecycle.reschedule(
                 task,
                 to: day,
@@ -253,5 +287,12 @@ public struct PlanningService: Sendable {
     private func nextPlanOrder(day: EpochDay) async throws -> Int {
         let existing = try await tasks.tasks(matching: .planned(on: day))
         return (existing.map(\.planOrder).max() ?? -1) + 1
+    }
+
+    /// A task that is not in the Trash. Planning never touches deleted work,
+    /// even when a stale screen still shows it.
+    private func liveTask(_ id: TaskID) async throws -> WorkTask? {
+        guard let task = try await tasks.task(id: id), !task.isTrashed else { return nil }
+        return task
     }
 }

@@ -62,7 +62,7 @@ struct DashboardView: View {
     /// grid of zeroes and empty charts.
     private func isFirstRun(_ summary: DashboardSummary) -> Bool {
         summary.plannedToday.isEmpty
-            && summary.inboxCount == 0
+            && summary.backlogCount == 0
             && summary.monthStatistics.totalTasks == 0
             && summary.weekStatistics.totalTasks == 0
             && summary.overdue.isEmpty
@@ -106,7 +106,7 @@ struct DashboardView: View {
                         Label("Capture your first task", systemImage: "plus")
                     }
                     .buttonStyle(.borderedProminent)
-                    Button { app.destination = .todayPlanning } label: {
+                    Button { app.openPlanning() } label: {
                         Label("Open Today Planning", systemImage: "sun.horizon")
                     }
                     if app.notificationPermission == .notDetermined {
@@ -149,7 +149,7 @@ struct DashboardView: View {
                 }
                 .help("Kynora uses macOS notifications for deadlines and overdue work")
             }
-            Button { app.destination = .todayPlanning } label: {
+            Button { app.openPlanning() } label: {
                 Label("Plan today", systemImage: "sun.horizon")
             }
             Button { app.isReviewPresented = true } label: {
@@ -200,7 +200,7 @@ struct DashboardView: View {
             subtitle: summary.planConfirmed ? "Plan confirmed" : "Plan not confirmed yet",
             systemImage: "sun.max",
             accessory: AnyView(
-                Button("Open") { app.destination = .workload }.buttonStyle(.link)
+                Button("Open") { app.destination = .today }.buttonStyle(.link)
             )
         ) {
             VStack(alignment: .leading, spacing: 10) {
@@ -327,7 +327,7 @@ struct DashboardView: View {
 
     private func open(_ task: WorkTask) {
         app.selectedTaskID = task.id
-        app.destination = .workload
+        app.destination = .today
     }
 
     private func deduplicated(_ tasks: [WorkTask]) -> [WorkTask] {

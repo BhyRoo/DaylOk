@@ -26,6 +26,7 @@ public final class AppEnvironment: Sendable {
     public let reminders: ReminderScheduler
     public let overdueMonitor: OverdueMonitor
     public let backup: BackupService
+    public let calendar: CalendarService
 
     private init(
         stack: DatabaseStack,
@@ -33,6 +34,7 @@ public final class AppEnvironment: Sendable {
         timeSource: any TimeSource,
         settings: AppSettings,
         notifications: any NotificationDelivering,
+        calendarSource: any CalendarEventSource,
         attachmentsRootDirectory: URL
     ) {
         self.stack = stack
@@ -41,6 +43,12 @@ public final class AppEnvironment: Sendable {
         self.notifications = notifications
         let box = SettingsBox(settings)
         self.settingsBox = box
+        self.calendar = CalendarService(
+            source: calendarSource,
+            tasks: stack.tasks,
+            settings: box,
+            timeSource: timeSource
+        )
 
         let scheduler = ReminderScheduler(
             reminders: stack.reminders,
@@ -125,7 +133,8 @@ public final class AppEnvironment: Sendable {
     /// "look at example data" never needs a second step.
     public static func live(
         databaseURL: URL? = nil,
-        notifications: (any NotificationDelivering)? = nil
+        notifications: (any NotificationDelivering)? = nil,
+        calendarSource: (any CalendarEventSource)? = nil
     ) async throws -> AppEnvironment {
         let mode = DatabaseMode.current
         let resolvedDatabaseURL = databaseURL ?? mode.databaseURL
@@ -139,6 +148,7 @@ public final class AppEnvironment: Sendable {
             timeSource: SystemTimeSource(),
             settings: settings,
             notifications: notifications ?? UserNotificationService(),
+            calendarSource: calendarSource ?? EventKitCalendarSource(),
             attachmentsRootDirectory: attachmentsDirectory
         )
 
@@ -159,7 +169,8 @@ public final class AppEnvironment: Sendable {
     public static func inMemory(
         timeSource: any TimeSource = SystemTimeSource(),
         settings: AppSettings = .default,
-        notifications: any NotificationDelivering = RecordingNotificationService()
+        notifications: any NotificationDelivering = RecordingNotificationService(),
+        calendarSource: any CalendarEventSource = StaticCalendarSource()
     ) async throws -> AppEnvironment {
         let stack = try await DatabaseStack.inMemory()
         try await stack.settings.save(settings)
@@ -169,6 +180,7 @@ public final class AppEnvironment: Sendable {
             timeSource: timeSource,
             settings: settings,
             notifications: notifications,
+            calendarSource: calendarSource,
             // A private folder per environment: files kept next to the
             // attachments (such as the demo-data manifest) must never be
             // shared between in-memory environments or with a previous run.
@@ -211,6 +223,12 @@ public final class AppEnvironment: Sendable {
     /// Work that must happen once per launch: materialise due recurring
     /// occurrences and resynchronise reminders.
     public func performStartupMaintenance() async {
+        do {
+            let purged = try await tasks.purgeExpiredTrash()
+            if purged > 0 { Self.logger.info("Removed \(purged) expired task(s) from the Trash") }
+        } catch {
+            Self.logger.error("Emptying expired Trash failed: \(error.localizedDescription, privacy: .public)")
+        }
         do {
             let generated = try await recurring.generateOccurrences()
             if generated > 0 { Self.logger.info("Generated \(generated) recurring task(s) at launch") }

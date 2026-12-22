@@ -6,15 +6,19 @@ Kynora is a daily activity & progress tracker for macOS. Capture work in
 seconds, plan each morning, track what you actually did, and export the record
 to Excel — including a Gantt chart.
 
-Everything is stored locally in SQLite. No account, no network, no telemetry.
+Everything is stored locally in SQLite. No account, no network, no telemetry. Calendar events are read on your Mac through macOS (EventKit) and never stored or sent anywhere.
 
 Kynora lives in the Dock *and* the menu bar: closing the window leaves it running quietly in the menu bar (configurable in Settings → General) so the day stays one click away without a window taking up space.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
-| Today Planning | Workload + task inspector |
+| Today Planning (modal) | Today + task inspector |
 |---|---|
-| ![Today Planning](docs/screenshots/today-planning.png) | ![Workload](docs/screenshots/task-detail.png) |
+| ![Today Planning](docs/screenshots/today-planning.png) | ![Today](docs/screenshots/task-detail.png) |
+
+| Upcoming calendar | Trash |
+|---|---|
+| ![Upcoming](docs/screenshots/upcoming.png) | ![Trash](docs/screenshots/trash.png) |
 
 | Reports & Analytics | Daily Review |
 |---|---|
@@ -26,12 +30,15 @@ Kynora lives in the Dock *and* the menu bar: closing the window leaves it runnin
 
 | | |
 |---|---|
-| **Quick capture** | ⌘N anywhere. Type one line — `Restore staging from backup !critical ~2h tomorrow at 09:30` — and the category, priority, duration, day and recurrence are parsed or inferred from your own history. |
-| **Today Planning** | Six review buckets: carried-over work, deadlines today, unscheduled high priority, recurring occurrences, upcoming deadlines, and pattern-based suggestions. Arrange the order, watch the workload meter, confirm the plan — and once the day is under way, a live countdown shows how much of it is actually left and whether what's still open will fit. |
+| **Quick capture** | ⌘N anywhere. Type one line — `Restore staging from backup !critical ~2h tomorrow at 09:30` — and the category, priority, duration, day and recurrence are parsed or inferred from your own history. A **Date** row is always in view — Backlog, Today, Tomorrow or any other date — and *Add details* lets you set a deadline. |
+| **Today** | Planning and doing in one place. Until today's plan is confirmed, Today invites you to plan the day; afterwards it is your workload, in two tabs like the planning sheet: **Today's plan** (a progress card and the plan's task list) and **Today's Gantt** — a chart with **one row per task** (and per meeting): the planned slot as an outline, and the actual work as solid bars built only from Start, Pause and Complete (pauses show as gaps, a running task grows to the *now* line). Each row shows actual / plan time and % done; a finished task shows how much faster or slower than planned it was. The progress card sums up tasks done, actual vs plan, and story points against your velocity. The Gantt fills the page, and its time axis widens to whatever happened (an early start, a late finish). The working-hours button moves just this day's hours: start late and the day shifts (10:00–19:00), or allow up to 2 hours of overtime, shown as a band on the Gantt. Capacity and free-slot suggestions follow. |
+| **Today Planning** | A planning sheet with the day's review buckets on the left — carried-over and still-running work from earlier days, deadlines today, unscheduled high priority, recurring occurrences, your Backlog, upcoming deadlines and pattern-based suggestions — and two tabs on the right: **Today's plan** (the tasks on today with their time, duration and points) and **Today's Gantt** (plan vs actual, meetings included; click a row to jump to it on the plan). Give each task its time from the free slots that fit (or *Fit all into free time*), set durations, reorder, then confirm. It opens by itself whenever you move a task into today, with that task ready to place. |
 | **Smart recurrence** | Kynora mines your completed work for repeating patterns (daily, weekday, weekly, monthly, every *n* days) and proposes a rule with the evidence behind it. Nothing repeats until you approve it. |
 | **Priorities that mean something** | Critical and high work is ordered first, warned about earlier, and must be explicitly completed or rescheduled — it is never dropped silently. |
-| **Workload** | A Gantt-style timeline of today's scheduled tasks — overlapping times are packed into separate lanes and flagged, so a double-booking is visible at a glance instead of discovered the hard way. |
-| **Execution tracking** | Start / pause / resume / complete with real work sessions (two tasks at once by default, adjustable in Settings → Workday; starting one more asks which one to stop), progress notes, delay reasons, and an append-only activity timeline per task. |
+| **Story points & velocity** | Give a task a weight (1, 2, 3, 5, 8, 13…) in the task detail or while planning. Completed points per working day make up your velocity, and Today Planning warns when the day's planned points are well above it. |
+| **Execution tracking** | Start / pause / resume / complete with real work sessions. A task is always started before it can be completed: it shows only **Start** until then, **Pause or Resume + Complete** while it is being worked on, and only **Reopen** once it is closed (two tasks at once by default, adjustable in Settings → Workday; starting one more asks which one to stop), progress notes, delay reasons, and an append-only activity timeline per task. |
+| **Upcoming calendar** | A month calendar of planned work *and* your meetings. Connect your macOS calendars (iCloud, Google, Exchange…) to see events and unanswered invitations next to tasks — events are drawn with their calendar's colour bar, tasks as chips with a checkbox. Clashes on a day are flagged, and any event can be added as a task with one click so it counts in your plan. Click a day to list it in a panel on the right; click a task there to open its details in the same panel, without covering the calendar. Backlog deadlines show on the day they are due, and finished work folds into "N done". Kynora only reads your calendars. |
+| **Trash** | Deleting moves a task to the Trash with an *Undo* banner — status, plan, notes and history intact. Restore it, delete it permanently, or empty the Trash; anything older than 30 days is removed automatically. |
 | **Attachments** | Attach files or grab a screenshot straight into a task's detail panel — no separate app, no manual filing. |
 | **Reminders** | macOS notifications for task starts, deadlines (lead time scaled by priority), overdue work, plus morning-planning and end-of-day nudges. |
 | **Daily review** | What finished, what slipped and why, planned vs actual time, and one click to carry the rest into tomorrow with its history intact. |
@@ -88,9 +95,9 @@ swift run Kynora          # runs unbundled: no icon, no notifications
 | Action | Shortcut |
 |---|---|
 | Quick Add | ⌘N |
-| Dashboard / Today Planning / Workload | ⌘1 / ⌘3 / ⌘4 |
-| Inbox / Upcoming / Recurring | ⌘2 / ⌘5 / ⌘6 |
-| Reports | ⌘7 |
+| Dashboard / Backlog / Today | ⌘1 / ⌘2 / ⌘3 |
+| Upcoming / Recurring / Reports | ⌘4 / ⌘5 / ⌘6 |
+| Trash | ⌘7 |
 | Daily Review | ⇧⌘R |
 | Export report | ⌘E |
 | Settings | ⌘, |
@@ -180,13 +187,15 @@ rules and the trade-offs behind each decision.
   `Attachments` folder by hand to keep those.
 * Deleting a category never deletes its tasks — they keep the name for the
   record. Deleting a recurring rule never deletes the work it already generated.
-  Deleting a *task* does remove its attachments, files included — there is
-  nothing left to keep a record of.
+  Deleting a *task* moves it to the **Trash** for 30 days; only deleting it
+  permanently (or emptying the Trash) removes it with its sessions, notes and
+  attachment files.
 * **Settings → Data → "Try example data…"** opens a completely separate
   `example.sqlite` database seeded with a few weeks of sample work, auto-seeded
   the first time and freely reloadable — your real `kynora.sqlite` is never
   opened, read or written while you're looking at it. Switching back and forth
   takes effect on the next launch.
+* **Calendar access** is optional and read-only. Turn it on from *Upcoming → Connect Calendar*; choose which calendars show from the *Calendars* menu. Accepting or declining invitations stays in Calendar.app.
 * The activity timeline is append-only: rescheduling and carrying over *add* to
   history rather than overwriting it.
 

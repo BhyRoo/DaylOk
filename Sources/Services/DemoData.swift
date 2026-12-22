@@ -218,7 +218,7 @@ public struct DemoData: Sendable {
             )
         )
 
-        // Inbox: captured, not yet scheduled.
+        // Backlog: captured, not yet scheduled.
         for spec in [
             ("Try the new tracing exporter", "Research", Priority.low),
             ("Ask vendor about licence renewal", "Administration", Priority.medium),
@@ -230,7 +230,7 @@ public struct DemoData: Sendable {
                     categoryID: category(spec.1),
                     categoryNameSnapshot: spec.1,
                     priority: spec.2,
-                    status: .inbox,
+                    status: .backlog,
                     createdAt: calendar.date(day: today, minutesFromMidnight: 8 * 60 + 20)
                 )
             )
@@ -271,6 +271,31 @@ public struct DemoData: Sendable {
             )
         )
 
+        // Story points on every sample task, so velocity has a history.
+        let samplePoints = [1, 2, 3, 5, 2, 3, 1, 8]
+        for index in tasks.indices {
+            tasks[index].points = samplePoints[index % samplePoints.count]
+        }
+
+        // A couple of deleted tasks, so the Trash has something to show.
+        let trashedSpecs: [(String, String, Int)] = [
+            ("Old VPN migration notes", "Documentation", 3),
+            ("Duplicate: review pull requests", "Development", 12),
+        ]
+        for spec in trashedSpecs {
+            let deletedAt = environment.timeSource.now.addingTimeInterval(-Double(spec.2) * 86_400)
+            tasks.append(WorkTask(
+                title: spec.0,
+                categoryID: category(spec.1),
+                categoryNameSnapshot: spec.1,
+                priority: .low,
+                status: .backlog,
+                createdAt: deletedAt.addingTimeInterval(-86_400),
+                updatedAt: deletedAt,
+                deletedAt: deletedAt
+            ))
+        }
+
         try await environment.stack.writer.commit(
             tasks: tasks,
             events: events,
@@ -302,3 +327,35 @@ public struct DemoData: Sendable {
         return manifest
     }
 }
+
+extension DemoData {
+    /// Sample meetings around `today` for screenshots and the example
+    /// database's calendar: an unanswered invitation, a clash with planned
+    /// work, a declined meeting and an all-day event.
+    public static func calendarEvents(today: EpochDay, calendar: Calendar) -> [CalendarEvent] {
+        func at(_ offset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            calendar.date(day: today.adding(days: offset), minutesFromMidnight: hour * 60 + minute)
+        }
+        let work = ("work", "Work", "#0A84FF")
+        let team = ("team", "Team", "#30B0C7")
+        return [
+            CalendarEvent(id: "demo-standup-0", calendarID: team.0, calendarTitle: team.1, calendarColorHex: team.2,
+                          title: "Daily standup", start: at(0, 9, 30), end: at(0, 9, 45), participation: .accepted),
+            CalendarEvent(id: "demo-incident-review", calendarID: work.0, calendarTitle: work.1, calendarColorHex: work.2,
+                          title: "Incident review: checkout latency", start: at(0, 10, 30), end: at(0, 11, 30),
+                          location: "Room 4B", organizer: "Dana", participation: .pending),
+            CalendarEvent(id: "demo-vendor", calendarID: work.0, calendarTitle: work.1, calendarColorHex: work.2,
+                          title: "Vendor sync", start: at(0, 15), end: at(0, 15, 30), participation: .declined),
+            CalendarEvent(id: "demo-standup-1", calendarID: team.0, calendarTitle: team.1, calendarColorHex: team.2,
+                          title: "Daily standup", start: at(1, 9, 30), end: at(1, 9, 45), participation: .accepted),
+            CalendarEvent(id: "demo-architecture", calendarID: work.0, calendarTitle: work.1, calendarColorHex: work.2,
+                          title: "Architecture review", start: at(1, 13), end: at(1, 14, 30),
+                          organizer: "Sam", participation: .tentative),
+            CalendarEvent(id: "demo-offsite", calendarID: team.0, calendarTitle: team.1, calendarColorHex: team.2,
+                          title: "Team offsite", start: at(3, 0), end: at(4, 0), isAllDay: true, participation: .accepted),
+            CalendarEvent(id: "demo-one-on-one", calendarID: work.0, calendarTitle: work.1, calendarColorHex: work.2,
+                          title: "1:1 with manager", start: at(2, 16), end: at(2, 16, 30), participation: .accepted),
+        ]
+    }
+}
+

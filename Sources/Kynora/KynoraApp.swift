@@ -112,7 +112,16 @@ final class LaunchModel {
             // Snapshot mode runs against a throwaway database seeded with demo
             // data, so capturing the UI never touches the user's own records.
             if let directory = WindowSnapshots.requestedDirectory {
-                let environment = try await AppEnvironment.inMemory()
+                let clock = SystemTimeSource()
+                var settings = AppSettings.default
+                settings.calendarSyncEnabled = true
+                let environment = try await AppEnvironment.inMemory(
+                    timeSource: clock,
+                    settings: settings,
+                    calendarSource: StaticCalendarSource(
+                        events: DemoData.calendarEvents(today: clock.today, calendar: clock.calendar)
+                    )
+                )
                 if ProcessInfo.processInfo.environment["KYNORA_SNAPSHOT_EMPTY"] == nil {
                     try await DemoData().seed(into: environment)
                 }

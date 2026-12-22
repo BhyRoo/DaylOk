@@ -167,6 +167,32 @@ struct WorkflowTests {
         #expect(tomorrow.first?.delayReason == "Ran out of time today")
     }
 
+    @Test("A day's own hours and overtime are saved and used for what is left today")
+    func perDayWorkingHours() async throws {
+        var settings = AppSettings.default
+        settings.workdayStartMinutes = 9 * 60
+        settings.workdayEndMinutes = 17 * 60
+        let (environment, clock, _) = try await makeEnvironment(at: "2026-03-02 16:30", settings: settings)
+        let today = clock.today
+
+        let plan = try await environment.planning.setWorkingHours(
+            WorkingHours(startMinutes: 10 * 60, endMinutes: 18 * 60, overtimeMinutes: 60),
+            for: today
+        )
+        #expect(plan.capacityMinutes == 9 * 60)
+        let stored = try await environment.planning.plan(for: today)
+        #expect(stored?.workdayStartMinutes == 10 * 60)
+        #expect(stored?.overtimeMinutes == 60)
+        #expect(try await environment.planning.workingHours(for: today).latestEndMinutes == 19 * 60)
+        #expect(try await environment.planning.remainingCapacityToday().remainingMinutes == 150)
+        #expect(try await environment.planning.workload(for: today).workload.capacityMinutes == 9 * 60)
+
+        // Back to the usual hours.
+        try await environment.planning.setWorkingHours(nil, for: today)
+        #expect(try await environment.planning.plan(for: today)?.hasCustomHours == false)
+        #expect(try await environment.planning.remainingCapacityToday().remainingMinutes == 30)
+    }
+
     @Test("Recurring recommendations are approved by the user, then generate occurrences once")
     func recurringLifecycle() async throws {
         let (environment, clock, _) = try await makeEnvironment(at: "2026-03-20 08:00")
@@ -247,6 +273,7 @@ struct WorkflowTests {
         let afterMove = await notifications.pending.filter { $0.taskID == task.id }
         #expect(afterMove.allSatisfy { $0.fireAt > clock.now })
 
+        _ = try await environment.tasks.start(task.id)
         _ = try await environment.tasks.complete(task.id)
         pending = await notifications.pendingIdentifiers()
         let remaining = notifications.pending.filter { $0.taskID == task.id }
@@ -414,7 +441,7 @@ struct WorkflowTests {
         #expect(summary.plannedToday.count == 2)
         #expect(summary.completedToday == 1)
         #expect(summary.remainingToday == 1)
-        #expect(summary.inboxCount == 1)
+        #expect(summary.backlogCount == 1)
         #expect(summary.workload.actualMinutes == 15)
         #expect(summary.weekStatistics.completedTasks == 1)
         #expect(!summary.planConfirmed)

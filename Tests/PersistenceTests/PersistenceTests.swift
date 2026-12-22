@@ -100,12 +100,12 @@ struct PersistenceTests {
         let today = EpochDay(20_100)
         try await stack.tasks.save([
             WorkTask(title: "Deploy service", priority: .critical, status: .planned, plannedDay: today),
-            WorkTask(title: "Write runbook", priority: .low, status: .inbox),
+            WorkTask(title: "Write runbook", priority: .low, status: .backlog),
             WorkTask(title: "Deploy hotfix", priority: .high, status: .completed, plannedDay: today),
         ])
 
         #expect(try await stack.tasks.tasks(matching: .planned(on: today)).count == 2)
-        #expect(try await stack.tasks.tasks(matching: .inbox()).count == 1)
+        #expect(try await stack.tasks.tasks(matching: .backlog()).count == 1)
         #expect(try await stack.tasks.tasks(matching: TaskQuery(searchText: "deploy")).count == 2)
         #expect(try await stack.tasks.tasks(matching: TaskQuery(priorities: [.critical])).count == 1)
         #expect(try await stack.tasks.count(matching: TaskQuery(statuses: [.completed])) == 1)

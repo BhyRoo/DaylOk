@@ -20,6 +20,7 @@ public struct TaskService: Sendable {
     private let attachments: any AttachmentStoring
     private let timeSource: any TimeSource
     private let settings: any SettingsProviding
+    private let trash: TrashPolicy
     /// A fixed policy (tests); `nil` follows `AppSettings.maxRunningTasks`.
     private let fixedConcurrency: ConcurrencyPolicy?
 
@@ -35,7 +36,8 @@ public struct TaskService: Sendable {
         attachments: any AttachmentStoring,
         timeSource: any TimeSource,
         settings: any SettingsProviding,
-        concurrency: ConcurrencyPolicy? = nil
+        concurrency: ConcurrencyPolicy? = nil,
+        trash: TrashPolicy = .default
     ) {
         self.tasks = tasks
         self.categories = categories
@@ -49,6 +51,7 @@ public struct TaskService: Sendable {
         self.timeSource = timeSource
         self.settings = settings
         self.fixedConcurrency = concurrency
+        self.trash = trash
     }
 
     /// The running-task rule in force right now: the user's setting unless a
@@ -94,7 +97,7 @@ public struct TaskService: Sendable {
             categoryID: suggestion.categoryID,
             categoryNameSnapshot: try await categoryName(suggestion.categoryID),
             priority: suggestion.priority,
-            status: status ?? (suggestion.plannedDay == nil ? .inbox : .planned),
+            status: status ?? (suggestion.plannedDay == nil ? .backlog : .planned),
             plannedDay: suggestion.plannedDay,
             scheduledStartMinutes: suggestion.startMinutes,
             dueAt: suggestion.dueDate,
@@ -134,6 +137,49 @@ public struct TaskService: Sendable {
         return task
     }
 
+    /// Turns a calendar event into a planned task at the event's time, so a
+    /// meeting is part of the day's plan and workload. Adding the same event
+    /// twice returns the task that already exists.
+    @discardableResult
+    public func addCalendarEvent(_ event: CalendarEvent) async throws -> WorkTask {
+        let existing = try await tasks.tasks(matching: TaskQuery(calendarEventIDs: [event.id]))
+        if let task = existing.first { return task }
+
+        let calendar = timeSource.calendar
+        let now = timeSource.now
+        let meeting = try await categories.all(includeArchived: false)
+            .first { $0.name.caseInsensitiveCompare("Meeting") == .orderedSame }
+        var details: [String] = [String(localized: "From calendar: \(event.calendarTitle)")]
+        if let location = event.location { details.append(String(localized: "Location: \(location)")) }
+        if let organizer = event.organizer { details.append(String(localized: "Organizer: \(organizer)")) }
+        if let url = event.url { details.append(url.absoluteString) }
+        if let notes = event.notes { details.append("\n" + notes) }
+
+        let task = WorkTask(
+            title: event.title,
+            details: details.joined(separator: "\n"),
+            categoryID: meeting?.id,
+            categoryNameSnapshot: meeting?.name,
+            priority: event.needsResponse ? .high : .medium,
+            status: .planned,
+            plannedDay: calendar.epochDay(for: event.start),
+            scheduledStartMinutes: event.isAllDay ? nil : calendar.minutesFromMidnight(event.start),
+            estimatedMinutes: event.isAllDay ? nil : max(5, event.durationMinutes),
+            createdAt: now,
+            updatedAt: now,
+            calendarEventID: event.id
+        )
+        try await writer.commit(
+            tasks: [task],
+            events: [TaskEvent(
+                taskID: task.id, kind: .created, at: now, toStatus: task.status,
+                detail: String(localized: "Added from calendar")
+            )]
+        )
+        await reminders.reschedule(for: task)
+        return task
+    }
+
     /// One-line capture: parse, suggest, create.
     @discardableResult
     public func quickCapture(_ input: String) async throws -> WorkTask {
@@ -166,6 +212,7 @@ public struct TaskService: Sendable {
         if let minutes = patch.scheduledStartMinutes { task.scheduledStartMinutes = minutes }
         if let dueAt = patch.dueAt { task.dueAt = dueAt }
         if let estimate = patch.estimatedMinutes { task.estimatedMinutes = estimate }
+        if let points = patch.points { task.points = points.map { max(0, $0) } }
         if let priority = patch.priority {
             let mutation = lifecycle.changePriority(task, to: priority, at: now)
             task = mutation.task
@@ -199,6 +246,100 @@ public struct TaskService: Sendable {
     /// Deletes a task. Its pending notifications are withdrawn first — once
     /// the row is gone its reminders cascade away and could not be found to
     /// cancel any more.
+    // MARK: - Trash
+
+    /// Moves a task to the Trash. A running task is paused first (its work
+    /// session is closed), and its reminders are cancelled; everything else —
+    /// status, plan, notes, history — is kept so a restore is exact.
+    @discardableResult
+    public func moveToTrash(_ taskID: TaskID) async throws -> WorkTask {
+        let task = try await require(taskID)
+        let now = timeSource.now
+        var changes = ChangeSet()
+        var mutation: TaskMutation
+        if task.status == .inProgress {
+            let running = try await sessions.runningSessions().last { $0.taskID == taskID }
+            mutation = try lifecycle.pause(task, at: now, note: "Moved to Trash")
+            mutation.task.deletedAt = now
+            changes.record(mutation, runningSession: running, now: now)
+        } else {
+            mutation = TaskMutation(task: task, events: [])
+            mutation.task.deletedAt = now
+            mutation.task.updatedAt = now
+            changes.tasks.append(mutation.task)
+        }
+        changes.events.append(TaskEvent(taskID: taskID, kind: .movedToTrash, at: now))
+
+        await reminders.cancel(taskID: taskID)
+        do {
+            try await writer.commit(changes)
+        } catch {
+            await reminders.reschedule(for: task)
+            throw error
+        }
+        return mutation.task
+    }
+
+    /// Takes a task out of the Trash exactly as it was when it was deleted
+    /// (a task that was running comes back paused) and replans its reminders.
+    @discardableResult
+    public func restoreFromTrash(_ taskID: TaskID) async throws -> WorkTask {
+        guard var task = try await tasks.task(id: taskID) else {
+            throw DomainError.notFound(entity: "Task", id: taskID.rawValue)
+        }
+        guard task.isTrashed else { return task }
+        let now = timeSource.now
+        task.deletedAt = nil
+        task.updatedAt = now
+        try await writer.commit(ChangeSet(
+            tasks: [task],
+            events: [TaskEvent(taskID: taskID, kind: .restoredFromTrash, at: now)]
+        ))
+        await reminders.reschedule(for: task)
+        return task
+    }
+
+    /// Every task in the Trash, most recently deleted first.
+    public func trashedTasks() async throws -> [WorkTask] {
+        try await tasks.tasks(matching: .trashed())
+    }
+
+    /// Permanently deletes everything in the Trash. Returns how many tasks
+    /// were removed.
+    @discardableResult
+    public func emptyTrash() async throws -> Int {
+        try await deletePermanently(try await trashedTasks().map(\.id))
+    }
+
+    /// Permanently deletes tasks that have been in the Trash longer than the
+    /// trash policy allows. Run at launch.
+    @discardableResult
+    public func purgeExpiredTrash() async throws -> Int {
+        let now = timeSource.now
+        let calendar = timeSource.calendar
+        let expired = try await trashedTasks().filter { task in
+            task.deletedAt.map { trash.isExpired(deletedAt: $0, now: now, calendar: calendar) } ?? false
+        }
+        return try await deletePermanently(expired.map(\.id))
+    }
+
+    /// When a task in the Trash will be deleted for good.
+    public func trashExpiry(for task: WorkTask) -> Date? {
+        task.deletedAt.map { trash.expiry(deletedAt: $0, calendar: timeSource.calendar) }
+    }
+
+    private func deletePermanently(_ ids: [TaskID]) async throws -> Int {
+        guard !ids.isEmpty else { return 0 }
+        for id in ids { await reminders.cancel(taskID: id) }
+        try await writer.commit(ChangeSet(deletedTaskIDs: ids))
+        for id in ids { try? await attachments.deleteAll(for: id) }
+        logger.info("Permanently deleted \(ids.count) task(s) from the Trash")
+        return ids.count
+    }
+
+    /// Deletes a task permanently, skipping the Trash: its sessions, events,
+    /// reminders and attachments go with it. Prefer `moveToTrash(_:)` for
+    /// anything the user does by hand.
     public func delete(_ taskID: TaskID) async throws {
         guard let task = try await tasks.task(id: taskID) else { return }
         await reminders.cancel(taskID: taskID)
@@ -462,9 +603,14 @@ public struct TaskService: Sendable {
 
     // MARK: - Helpers
 
+    /// A live task, for any action that changes it. A task in the Trash has
+    /// to be restored before it can be started, edited or planned.
     private func require(_ taskID: TaskID) async throws -> WorkTask {
         guard let task = try await tasks.task(id: taskID) else {
             throw DomainError.notFound(entity: "Task", id: taskID.rawValue)
+        }
+        guard !task.isTrashed else {
+            throw DomainError.conflict("“\(task.title)” is in the Trash. Restore it first.")
         }
         return task
     }

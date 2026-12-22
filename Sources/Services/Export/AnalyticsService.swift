@@ -10,7 +10,7 @@ public struct DashboardSummary: Sendable {
     public let overdue: [WorkTask]
     public let delayed: [WorkTask]
     public let criticalAndHigh: [WorkTask]
-    public let inboxCount: Int
+    public let backlogCount: Int
     public let workload: Workload
     public let warnings: [PlanWarning]
     public let weekStatistics: RangeStatistics
@@ -120,7 +120,7 @@ public struct AnalyticsService: Sendable {
                 }
             ),
             criticalAndHigh: scheduler.activeOrder(open.filter { $0.priority >= .high }),
-            inboxCount: try await tasks.count(matching: .inbox()),
+            backlogCount: try await tasks.count(matching: .backlog()),
             workload: workload,
             warnings: planner.warnings(day: today, tasks: plannedToday, workload: workload, now: now),
             weekStatistics: try await statistics(range: weekRange(containing: today)),

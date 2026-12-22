@@ -153,7 +153,7 @@ struct PlanningTests {
 
         let carried = Fixture.task("Yesterday leftover", day: today.adding(days: -1))
         let dueToday = Fixture.task("Due today", day: nil, due: Fixture.date("2026-03-03 16:00", calendar: calendar))
-        let high = Fixture.task("Unplanned high", priority: .high, status: .inbox)
+        let high = Fixture.task("Unplanned high", priority: .high, status: .backlog)
         var recurring = Fixture.task("Database health check", day: today)
         recurring.templateID = TemplateID()
         let upcoming = Fixture.task("Next week", due: Fixture.date("2026-03-06 12:00", calendar: calendar))

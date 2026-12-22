@@ -20,6 +20,7 @@
 | Task state | `TaskLifecycle` state machine returns a `TaskMutation` (new task + events + session start/stop); services only persist it | Every status change — including reschedule and unplan — goes through one table of allowed transitions, so illegal states and a timeline that drifts from reality are impossible. Field edits from the UI arrive as a `TaskPatch` with only the changed fields, so a stale copy can never overwrite status. |
 | Days | `EpochDay` = days since the Gregorian date 1970-01-01 of the *wall-calendar* date | A stored day must not move when the user changes time zone or uses a non-Gregorian calendar; wall-clock times are applied with `date(bySettingHour:…)`, so 09:00 stays 09:00 on DST days. |
 | Settings | One JSON document in the `settings` table, decoded key by key with defaults for anything missing | Adding a preference needs no migration, and settings saved by an older version keep every value the user set — a strict decoder would fail on the first missing key and silently reset them all. |
+| Calendars | Read-only EventKit behind a `CalendarEventSource` protocol; events are fetched per visible range and never stored. A task made from an event stores only the occurrence id (`calendar_event_id`) | The calendar stays the source of truth for meetings, so there is nothing to sync or reconcile. Conflicts are computed per day by the pure `DayAgendaBuilder` (testable without EventKit), and `StaticCalendarSource` drives tests and screenshots. |
 | Menu-bar presence | `MenuBarExtra(isInserted:)` + a single `Window` scene (not `WindowGroup`) | `isInserted` binds straight to a settings flag, so the status item follows the user's preference without extra state plumbing. `Window` guarantees exactly one main window, so `openWindow(id:)` from the status item always brings the existing one forward instead of risking a duplicate. |
 | Quit-on-close | Explicit `NSApplicationDelegate.applicationShouldTerminateAfterLastWindowClosed`, not the platform default | The default differs by app shape and is easy to get backwards; implementing it explicitly, driven by a settings flag, makes "stay running in the menu bar" a deliberate, testable choice rather than an accident of AppKit defaults. |
 | Launch at login | `ServiceManagement.SMAppService.mainApp`, read fresh from the system rather than cached in `AppSettings` | The OS — not our database — is the source of truth for whether login-item registration is actually in effect (the user can revoke it in System Settings without Kynora knowing); storing a parallel boolean invites the two to disagree. |
@@ -45,11 +46,16 @@ Business logic never imports SwiftUI; views never touch SQL.
 Entities (`WorkTask`, `TaskCategory`, `WorkSession`, `TaskEvent`, `Note`, `DailyPlan`, `RecurrenceTemplate`, `Reminder`, `TaskAttachment`, `AppSettings`), value objects (`Priority`, `TaskStatus`, `RecurrenceRule`, `EpochDay`, typed `Identifier<…>` IDs), repository **protocols** plus `PersistenceWriting`/`ChangeSet`, and the engines:
 
 - `TaskLifecycle` (+ `TaskLifecycle+Planning`) — the task state machine: transition, reschedule, unplan.
+- `TrashPolicy` — how long deleted tasks stay in the Trash (30 days).
+- `DayAgendaBuilder` — merges a day's tasks and calendar events into one timeline and reports overlaps (task–event, event–event, task–task); declined, all-day and finished items never conflict, and a task created from an event never conflicts with it.
 - `ConcurrencyPolicy` — how many tasks may run at once (`AppSettings.maxRunningTasks`, default 2, 1–5) and what starting one more requires. Exceeding it throws the typed `RunningLimitReached`, which carries the running tasks so the UI can ask which one to stop.
 - `RecurrenceEngine` — occurrence math (DST/midnight safe, calendar injected).
 - `WorkloadPlanner` — capacity, remaining time today, overload/conflict/deadline-risk warnings.
 - `ScheduleLanePacker` — packs overlapping scheduled tasks into lanes for the day timeline.
-- `TodayPlanBuilder` / `DailyReviewBuilder` — the Today Planning buckets and the end-of-day review.
+- `TodayPlanBuilder` / `DailyReviewBuilder` — the Today Planning buckets (including the Backlog) and the end-of-day review.
+- `DayGanttBuilder` — one `GanttRow` per task and meeting: the planned slot, the actual segments clipped to the day from work sessions (pauses are gaps, a running session reaches *now*), progress against the plan and, once completed, the variance (negative = faster).
+- `VelocityCalculator` — average completed story points per working day over the recent past, and today's planned vs completed points.
+- `ScheduleGapFinder` — free time between a day's busy intervals; powers the start-time suggestions and *Fit all into free time*.
 - `RecommendationEngine` — historical pattern mining → recurrence suggestions.
 - `TaskScheduler` — priority ordering + overdue/delay classification.
 - `ReminderPolicy` — which reminders a task earns; per-priority values live on `Priority`.
@@ -64,10 +70,10 @@ All engines are `struct`s that take `calendar` + `now` (or a `TimeSource`) — d
 `DatabaseStack` wires the stores and the `PersistenceWriting` implementation. `BackupService`: backup = `VACUUM INTO` snapshot; restore = validate a copy (`integrity_check`, schema version) and only then copy it into the live connection with `sqlite3_backup` (`AppEnvironment.restoreBackup` then reloads settings, reminders and recurring occurrences, so no relaunch is needed); JSON archive (version 2) export/import in one transaction. `LegacyDataMigration` moves data from the app's previous name (`DaylOk/daylok.sqlite`) on first launch.
 
 ### Services
-Use cases: `TaskService` (capture, `edit(TaskPatch)`, start/pause/complete with the running-task limit, notes, attachments), `PlanningService`, `RecurringService`, `CategoryService`, plus the read-only `TaskQueries` the UI uses. Infrastructure: `NotificationService` (UserNotifications, permission-tolerant; `RecordingNotificationService` for tests), `ReminderScheduler`, `OverdueMonitor`, `ExportService` + `ReportWorkbookBuilder` (report model → XLSXKit workbook, fixed `en_US_POSIX`/Gregorian formatting so the same data gives the same bytes), `AnalyticsService`, `AttachmentService` (files behind `TaskAttachment` rows), `ScreenshotCaptureService` (`/usr/sbin/screencapture -i`), `LoginItemService`, `DatabaseMode`, `DemoData`. `AppEnvironment` is the DI container: it builds every service once (`.live()` / `.inMemory()`); the repositories themselves (`stack`) are `internal`, so the UI cannot reach them. Services depend on protocols (`NotificationDelivering`, `ReminderPlanning`, `AttachmentStoring`, `OverdueNotifying`).
+Use cases: `CalendarService` (calendar access, visible events, `agendas(in:)` per day), `TaskService` (capture, `addCalendarEvent`, `edit(TaskPatch)`, start/pause/complete with the running-task limit, notes, attachments), `PlanningService`, `RecurringService`, `CategoryService`, plus the read-only `TaskQueries` the UI uses. Infrastructure: `NotificationService` (UserNotifications, permission-tolerant; `RecordingNotificationService` for tests), `ReminderScheduler`, `OverdueMonitor`, `ExportService` + `ReportWorkbookBuilder` (report model → XLSXKit workbook, fixed `en_US_POSIX`/Gregorian formatting so the same data gives the same bytes), `AnalyticsService`, `AttachmentService` (files behind `TaskAttachment` rows), `ScreenshotCaptureService` (`/usr/sbin/screencapture -i`), `EventKitCalendarSource` / `StaticCalendarSource`, `LoginItemService`, `DatabaseMode`, `DemoData`. `AppEnvironment` is the DI container: it builds every service once (`.live()` / `.inMemory()`); the repositories themselves (`stack`) are `internal`, so the UI cannot reach them. Services depend on protocols (`NotificationDelivering`, `ReminderPlanning`, `AttachmentStoring`, `OverdueNotifying`).
 
 ### UI
-One folder per feature. A single `@MainActor @Observable` `AppModel` is shared by the main window and the menu bar; it is composed of `Router` (destination, selection, sheets), `ErrorPresenter`, `RunningClock` and `MainWindowActivator`. Mutations go through `app.perform { … }` (logs, shows errors, bumps `dataVersion`); task actions use `TaskCommand` + `app.run(_:on:)`; screens reload with `.task(id:)`. Feature screens with real state have small `@Observable` models that read through `environment.queries` and the services. Shared components: `TaskList`, `TaskRow`, `TaskContextMenu`, `Card`, `DayTimelineView`, `WorkloadMeter`; colours come from `Theme`.
+One folder per feature. A single `@MainActor @Observable` `AppModel` is shared by the main window and the menu bar; it is composed of `Router` (destination, selection, sheets), `ErrorPresenter`, `RunningClock` and `MainWindowActivator`. Mutations go through `app.perform { … }` (logs, shows errors, bumps `dataVersion`); task actions use `TaskCommand` + `app.run(_:on:)`; screens reload with `.task(id:)`. Feature screens with real state have small `@Observable` models that read through `environment.queries` and the services. Shared components: `TaskList`, `TaskRow`, `TaskContextMenu`, `Card`, `GanttChartView`, `WorkloadMeter`; colours come from `Theme`.
 
 ## 3. Database schema (SQLite, `user_version` migrations)
 
@@ -126,6 +132,22 @@ attachments(id TEXT PK, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
 
 -- v3
 CREATE INDEX idx_sessions_running ON work_sessions(started_at) WHERE ended_at IS NULL;
+
+-- v4  (Trash)
+ALTER TABLE tasks ADD COLUMN deleted_at REAL;   -- NULL = live task
+CREATE INDEX idx_tasks_deleted ON tasks(deleted_at) WHERE deleted_at IS NOT NULL;
+
+-- v5  (calendar link)
+ALTER TABLE tasks ADD COLUMN calendar_event_id TEXT;   -- CalendarEvent.id of the occurrence it came from
+CREATE INDEX idx_tasks_calendar_event ON tasks(calendar_event_id) WHERE calendar_event_id IS NOT NULL;
+
+-- v6  (story points)
+ALTER TABLE tasks ADD COLUMN points INTEGER;
+
+-- v7  (per-day working hours; NULL = the settings' hours)
+ALTER TABLE daily_plans ADD COLUMN workday_start INTEGER;
+ALTER TABLE daily_plans ADD COLUMN workday_end INTEGER;
+ALTER TABLE daily_plans ADD COLUMN overtime_minutes INTEGER;
 ```
 `day`/`planned_day` columns are `EpochDay` integers (Gregorian wall-calendar date) → stable when the time zone or calendar changes.
 Indices: `tasks(planned_day)`, `tasks(status)`, `tasks(due_at)`, `tasks(category_id)`, `tasks(updated_at)`,
@@ -146,7 +168,8 @@ a file with no row is reclaimed the next time its task is deleted.
 - `task_events` is append-only; nothing in the app deletes from it.
 - Rescheduling writes a `rescheduled` event, never rewrites history.
 - `UNIQUE(template_id, occurrence_key)` makes recurring generation idempotent.
-- Deleting a task is the one exception to "nothing is really deleted": it
+- Deleting a task moves it to the Trash (`deleted_at` set): every query leaves it out (`TaskQuery.trash`, and sessions/events/notes of trashed tasks via `liveTasksOnly`), it cannot be changed until restored, and recurring generation does not recreate a trashed occurrence. After `TrashPolicy.retentionDays` (30) it is purged at launch.
+- Deleting a task *permanently* (from the Trash) is the one exception to "nothing is really deleted": it
   cascades its sessions and attachment rows, and `TaskService.delete` removes
   the attachment *files* too — a task's attachments have no meaning without
   the task, unlike a category name or a recurring rule's history. Its OS
@@ -158,12 +181,13 @@ a file with no row is reclaimed the next time its task is deleted.
 ```
 Sidebar                  Shortcut
  Dashboard               ⌘1
- Inbox                   ⌘2
- Today Planning          ⌘3
- Workload                ⌘4
- Upcoming                ⌘5
- Recurring               ⌘6
- Reports & Analytics     ⌘7
+ Backlog                   ⌘2
+ Today                   ⌘3   (plan prompt until today's plan is confirmed, then the workload)
+ Upcoming (calendar)     ⌘4
+ Recurring               ⌘5
+ Reports & Analytics     ⌘6
+ Trash                   ⌘7
+Today Planning           sheet — from Today, Dashboard, or any "move to today"
  Settings                ⌘,
 Quick Add (anywhere)     ⌘N
 Daily Review             ⇧⌘R
@@ -189,9 +213,9 @@ home in the Daily Review.
 
 ## 5. Core user workflows
 
-1. **Capture (seconds):** ⌘N → type title → engine suggests category/priority/duration/recurrence from history and from natural-language tokens in the title → ⏎. Task lands in Inbox.
-2. **Today Planning:** open Today Planning → six review buckets (yesterday's incomplete, due today, high priority, recurring due, upcoming deadlines, recommendations) → add with one click → reorder → workload meter warns on overload/conflict/deadline risk → Confirm Plan. Stays useful after the morning: once the workday is under way, a live "time left today" card (`WorkloadPlanner.remainingCapacity`) tracks what's left of the clock against what's still open, and flags the tasks that realistically won't make it in.
-3. **Execution:** the Workload screen orders the list by priority & plan order and draws today's scheduled tasks as a Gantt-style timeline (`DayTimelineView`) — overlapping times are packed into separate lanes and flagged, the same conflict a `PlanWarning.scheduleConflict` already calls out in text. Start/Pause/Resume accumulates `work_sessions` (two tasks at once by default, configurable in Settings; starting one more asks which one to stop) → progress notes and file/screenshot attachments append to the task → Complete (always explicit, never automatic).
+1. **Capture (seconds):** ⌘N → type title → engine suggests category/priority/duration/recurrence from history and from natural-language tokens in the title → ⏎. Task lands in Backlog.
+2. **Today Planning (sheet):** from Today (or automatically when a task is moved into today) → review buckets on the left (carried over & ongoing from earlier days, due today, high priority, recurring, Backlog, upcoming deadlines, recommendations) → add with one click → on the right, today's Gantt shows tasks *and* calendar meetings; each planned task gets a start time from the free slots that fit (`ScheduleGapFinder`, around `DayAgenda.busyIntervals`) or *Fit all into free time*, a duration, and its place in the order → overlaps and the workload meter warn as you go → Confirm Plan. A live "time left today" figure (`WorkloadPlanner.remainingCapacity`) sits in the header.
+3. **Execution:** once the plan is confirmed, the Today screen becomes the workload: the list in priority & plan order, and the day as a Gantt chart (`GanttChartView`) with one row per task and meeting — the plan as an outline, the actual as solid segments built only from Start/Pause/Complete (nothing can be dragged, so plan vs actual stays honest), overlapping plans flagged on their rows. Start/Pause/Resume accumulates `work_sessions` (two tasks at once by default, configurable in Settings; starting one more asks which one to stop) → progress notes and file/screenshot attachments append to the task → Complete (always explicit, never automatic), after which the row shows how much faster or slower it was than planned.
 4. **Reminders:** every planned task is given reminders by `ReminderPolicy` (critical gets start + pre-deadline + overdue; low gets deadline only), scheduled through `UNUserNotificationCenter`.
 5. **Daily review:** end of day → completed/incomplete/delayed, planned vs actual, blockers, delay reasons, one-click carry-over to tomorrow (preserving history and incrementing `carried_over_count`).
 6. **Report:** Reports → pick range → Export .xlsx → 4 sheets incl. Gantt.
@@ -212,6 +236,11 @@ home in the Daily Review.
 | 10 | Today renamed to Workload with a Gantt-style day timeline (lane-packed schedule conflicts), task attachments (files + screenshots) | ✅ |
 | 11 | Sample data moved to a fully separate, switchable example database instead of rows mixed into the real one | ✅ |
 | 12 | Rebrand to Kynora ("Track Your Day. Grow Every Day."); data folder moved from `DaylOk/` on first launch (`LegacyDataMigration`) | ✅ |
+| 13 | Trash: delete moves a task to the Trash (undo banner, restore, delete permanently, empty, 30-day expiry); schema v4 | ✅ |
+| 14 | Upcoming as a month calendar; read-only calendar sync (EventKit) with invitations, per-day conflicts and "Add as task"; schema v5 | ✅ |
+| 15 | Today Planning and Workload merged into **Today** (workload only once the day is planned); Today Planning becomes a sheet with a Gantt of tasks + meetings and free-slot time picking, opened automatically when a task moves into today | ✅ |
+| 16 | Gantt redesigned to one row per task with plan vs actual bars (actual only from Start/Pause/Complete), progress %, finished faster/slower; story points and velocity; schema v6 | ✅ |
+| 17 | Upcoming as one calendar with a right-hand day/task panel; Today in two tabs (plan, Gantt); Gantt fills its area and widens its axis; per-day working hours with up to 2h overtime; schema v7 | ✅ |
 
 ## 7. Testing strategy
 

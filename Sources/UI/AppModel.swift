@@ -5,52 +5,51 @@ import Services
 /// Which screen the sidebar is showing.
 public enum Destination: String, Hashable, CaseIterable, Identifiable {
     case dashboard
-    case inbox
-    /// Not just a morning ritual: this screen stays relevant all day, so it
-    /// also carries the live "time left today" capacity check.
-    case todayPlanning
-    /// Execute the day: a Gantt-style timeline of today's schedule, plus the
-    /// running task list each task's detail inspector hangs off of.
-    case workload
+    case backlog
+    /// The day in progress. Until today's plan is confirmed this asks the
+    /// user to plan the day (in the Today Planning sheet); afterwards it is
+    /// the workload: the day's Gantt timeline, running work and the plan.
+    case today
     case upcoming
     case recurring
     case reports
+    case trash
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
         case .dashboard: "Dashboard"
-        case .inbox: "Inbox"
-        case .todayPlanning: "Today Planning"
-        case .workload: "Workload"
+        case .backlog: "Backlog"
+        case .today: "Today"
         case .upcoming: "Upcoming"
         case .recurring: "Recurring"
         case .reports: "Reports"
+        case .trash: "Trash"
         }
     }
 
     public var symbolName: String {
         switch self {
         case .dashboard: "square.grid.2x2"
-        case .inbox: "tray"
-        case .todayPlanning: "sun.horizon"
-        case .workload: "calendar.day.timeline.leading"
+        case .backlog: "tray"
+        case .today: "sun.max"
         case .upcoming: "calendar"
         case .recurring: "repeat"
         case .reports: "chart.bar.xaxis"
+        case .trash: "trash"
         }
     }
 
     public var shortcut: KeyEquivalent {
         switch self {
         case .dashboard: "1"
-        case .inbox: "2"
-        case .todayPlanning: "3"
-        case .workload: "4"
-        case .upcoming: "5"
-        case .recurring: "6"
-        case .reports: "7"
+        case .backlog: "2"
+        case .today: "3"
+        case .upcoming: "4"
+        case .recurring: "5"
+        case .reports: "6"
+        case .trash: "7"
         }
     }
 }
@@ -74,6 +73,10 @@ public final class AppModel {
 
     public var categories: [TaskCategory] = []
     public var notificationPermission: NotificationPermission = .notDetermined
+
+    /// The task just moved to the Trash, for the "Undo" banner. Cleared when
+    /// it is restored or the banner times out.
+    public var recentlyTrashed: WorkTask?
 
     /// Bumped after every mutation; views reload when it changes.
     public private(set) var dataVersion = 0
@@ -138,6 +141,22 @@ public final class AppModel {
 
     public func openQuickAdd() { router.isQuickAddPresented = true }
 
+    /// Opens Quick Add with its Date already set to `day`.
+    public func openQuickAdd(on day: EpochDay) {
+        router.quickAddDay = day
+        router.isQuickAddPresented = true
+    }
+
+    /// Opens the Today Planning sheet, placing `focusTaskID` if given.
+    public func openPlanning(focusing focusTaskID: TaskID? = nil) {
+        router.planning = PlanningRequest(focusTaskID: focusTaskID)
+    }
+
+    public var planningRequest: PlanningRequest? {
+        get { router.planning }
+        set { router.planning = newValue }
+    }
+
     // MARK: - Lifecycle
 
     public func bootstrap() async {
@@ -171,13 +190,21 @@ public final class AppModel {
     /// screen to refresh. Errors are never swallowed.
     @discardableResult
     public func perform(_ operation: @Sendable () async throws -> Void) async -> Bool {
+        await performReturning(operation) != nil
+    }
+
+    /// Like `perform(_:)`, but hands back the operation's result (`nil` when
+    /// it failed and the error has been shown).
+    public func performReturning<Value: Sendable>(
+        _ operation: @Sendable () async throws -> Value
+    ) async -> Value? {
         do {
-            try await operation()
+            let value = try await operation()
             await didMutate()
-            return true
+            return value
         } catch {
             present(error)
-            return false
+            return nil
         }
     }
 
@@ -199,14 +226,29 @@ public final class AppModel {
             return await perform { _ = try await tasks.reopen(taskID) }
         case let .cancel(reason):
             return await perform { _ = try await tasks.cancel(taskID, reason: reason) }
-        case .delete:
+        case .moveToTrash:
+            guard let trashed = await performReturning({ try await tasks.moveToTrash(taskID) }) else { return false }
+            if router.selectedTaskID == taskID { router.selectedTaskID = nil }
+            recentlyTrashed = trashed
+            return true
+        case .restoreFromTrash:
+            let succeeded = await perform { _ = try await tasks.restoreFromTrash(taskID) }
+            if succeeded, recentlyTrashed?.id == taskID { recentlyTrashed = nil }
+            return succeeded
+        case .deletePermanently:
             let succeeded = await perform { try await tasks.delete(taskID) }
             if succeeded, router.selectedTaskID == taskID { router.selectedTaskID = nil }
             return succeeded
         case let .changePriority(priority):
             return await perform { _ = try await tasks.changePriority(taskID, to: priority) }
         case let .plan(day):
-            return await perform { _ = try await planning.addToPlan(taskID, day: day) }
+            let succeeded = await perform { _ = try await planning.addToPlan(taskID, day: day) }
+            // Moving something into today opens Today Planning on it, so its
+            // time is chosen against the day's Gantt instead of left blank.
+            if succeeded, day == today, router.planning == nil {
+                openPlanning(focusing: taskID)
+            }
+            return succeeded
         case .removeFromPlan:
             return await perform { try await planning.removeFromPlan(taskID) }
         }
@@ -298,6 +340,11 @@ public final class AppModel {
         formatter.dateStyle = .none
         formatter.timeStyle = .short
         return formatter.string(from: date)
+    }
+
+    /// A day's working hours: its plan's own, else the settings'.
+    public func workingHours(_ plan: DailyPlan?) -> WorkingHours {
+        plan?.workingHours(settings: settings) ?? WorkingHours(settings: settings)
     }
 
     public func formattedMinutesOfDay(_ minutes: Int) -> String {

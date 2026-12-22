@@ -152,10 +152,18 @@ public struct WorkloadPlanner: Sendable {
     /// right now, and whether the open tasks still on the plan will fit in
     /// it. `openTasksInPlanOrder` should already be in the order the user
     /// intends to work through them (closed tasks are ignored either way).
-    public func remainingCapacity(openTasksInPlanOrder: [WorkTask], now: Date) -> RemainingCapacity {
+    ///
+    /// `hours` is today's own working day (shifted start, overtime) when the
+    /// plan sets one; otherwise the settings' hours apply.
+    public func remainingCapacity(
+        openTasksInPlanOrder: [WorkTask],
+        now: Date,
+        hours: WorkingHours? = nil
+    ) -> RemainingCapacity {
         let today = calendar.epochDay(for: now)
-        let dayStart = calendar.date(day: today, minutesFromMidnight: settings.workdayStartMinutes)
-        let dayEnd = calendar.date(day: today, minutesFromMidnight: settings.workdayEndMinutes)
+        let hours = hours ?? WorkingHours(settings: settings)
+        let dayStart = calendar.date(day: today, minutesFromMidnight: hours.startMinutes)
+        let dayEnd = calendar.date(day: today, minutesFromMidnight: hours.latestEndMinutes)
         let hasStarted = now >= dayStart
         let hasEnded = now >= dayEnd
 

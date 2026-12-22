@@ -22,7 +22,7 @@ public struct EventStore: TaskEventRepository {
     public func events(in range: ClosedRange<Date>) async throws -> [TaskEvent] {
         try await Self.fetch(
             database,
-            "WHERE at BETWEEN ? AND ? ORDER BY at",
+            "WHERE at BETWEEN ? AND ?\(Self.liveTasksOnly) ORDER BY at",
             [.date(range.lowerBound), .date(range.upperBound)]
         )
     }

@@ -172,15 +172,22 @@ struct TaskDetailView: View {
             }
 
             HStack(spacing: 8) {
-                if task.status.isOpen {
-                    commandButton(.startOrPause(task), for: task)
-                        .buttonStyle(.bordered)
-                    commandButton(.complete, for: task)
-                        .buttonStyle(.borderedProminent)
-                } else {
-                    commandButton(.reopen, for: task)
-                        .buttonStyle(.bordered)
+                ForEach(TaskCommand.actions(for: task), id: \.self) { command in
+                    if command == .complete || (command == .start && !task.status.hasStarted) {
+                        commandButton(command, for: task).buttonStyle(.borderedProminent)
+                    } else {
+                        commandButton(command, for: task).buttonStyle(.bordered)
+                    }
                 }
+                Spacer()
+                Button {
+                    app.send(.moveToTrash, to: task.id)
+                } label: {
+                    Image(systemName: TaskCommand.moveToTrash.symbolName)
+                }
+                .buttonStyle(.borderless)
+                .help("Move to Trash")
+                .accessibilityLabel("Move to Trash")
             }
         }
     }
@@ -229,6 +236,15 @@ struct TaskDetailView: View {
                         Text(formatMinutes($0)).tag($0)
                     }
                 }
+
+                labeledPicker("Points", selection: Binding(
+                    get: { task.points },
+                    set: { value in update(task) { $0.points = value } }
+                )) {
+                    Text("None").tag(Int?.none)
+                    ForEach([1, 2, 3, 5, 8, 13, 21], id: \.self) { Text("\($0) pt").tag(Int?.some($0)) }
+                }
+                .help("Weight in story points — completed points make up your velocity")
 
                 HStack {
                     Text("Planned").font(.caption).foregroundStyle(.secondary).frame(width: 70, alignment: .leading)
@@ -578,6 +594,8 @@ struct TaskDetailView: View {
         case .priorityChanged: "Priority changed"
         case .reminderFired: "Reminder delivered"
         case .generatedFromTemplate: "Generated from a recurring rule"
+        case .movedToTrash: "Moved to Trash"
+        case .restoredFromTrash: "Restored from Trash"
         }
     }
 
@@ -614,7 +632,7 @@ struct TaskDetailView: View {
         Button {
             app.send(command, to: task.id)
         } label: {
-            Label(command.title, systemImage: command.symbolName)
+            Label(command.title(for: task), systemImage: command.symbolName)
         }
     }
 

@@ -37,10 +37,17 @@ public enum WindowSnapshots {
             app.selectedTaskID = nil
             try? await Task.sleep(for: .milliseconds(900))
             capture(named: destination.rawValue, into: directory)
+            if destination == .upcoming {
+                // Today's list in the side panel, next to the month grid.
+                app.router.isDayPanelOpen = true
+                try? await Task.sleep(for: .milliseconds(700))
+                capture(named: "upcoming-day", into: directory)
+                app.router.isDayPanelOpen = false
+            }
         }
 
         // A task with its inspector open, and the review sheet.
-        app.destination = .workload
+        app.destination = .today
         try? await Task.sleep(for: .milliseconds(500))
         if let first = await firstTodayTask(app) {
             app.selectedTaskID = first
@@ -48,6 +55,17 @@ public enum WindowSnapshots {
             capture(named: "task-detail", into: directory)
             app.selectedTaskID = nil
         }
+
+        app.openPlanning()
+        try? await Task.sleep(for: .milliseconds(1_200))
+        capture(named: "today-planning", into: directory, preferringSheet: true)
+        app.planningRequest = nil
+        try? await Task.sleep(for: .milliseconds(400))
+        app.planningRequest = PlanningRequest(showsGantt: true)
+        try? await Task.sleep(for: .milliseconds(1_200))
+        capture(named: "today-planning-gantt", into: directory, preferringSheet: true)
+        app.planningRequest = nil
+        try? await Task.sleep(for: .milliseconds(400))
 
         app.isReviewPresented = true
         try? await Task.sleep(for: .milliseconds(1_100))

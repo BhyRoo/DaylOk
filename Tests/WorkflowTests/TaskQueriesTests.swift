@@ -21,21 +21,21 @@ struct TaskQueriesTests {
         #expect(try await environment.queries.task(id: task.id) == nil)
     }
 
-    @Test("inbox() lists unplanned work and honours search and priority filters")
-    func inboxFilters() async throws {
+    @Test("backlog() lists unplanned work and honours search and priority filters")
+    func backlogFilters() async throws {
         let (environment, clock) = try await makeEnvironment()
         let report = try await environment.tasks.quickCapture("Write the quarterly report")
         let outage = try await environment.tasks.quickCapture("Investigate the outage !critical")
         let planned = try await environment.tasks.quickCapture("Review pull requests")
         _ = try await environment.planning.addToPlan(planned.id, day: clock.today)
 
-        let all = try await environment.queries.inbox()
+        let all = try await environment.queries.backlog()
         #expect(Set(all.map(\.id)) == [report.id, outage.id])
 
-        let searched = try await environment.queries.inbox(searchText: "  quarterly ")
+        let searched = try await environment.queries.backlog(searchText: "  quarterly ")
         #expect(searched.map(\.id) == [report.id])
 
-        let critical = try await environment.queries.inbox(priorities: [.critical])
+        let critical = try await environment.queries.backlog(priorities: [.critical])
         #expect(critical.map(\.id) == [outage.id])
     }
 
@@ -55,7 +55,7 @@ struct TaskQueriesTests {
         #expect(groups.map { $0.tasks.map(\.id) } == [[second.id], [first.id]])
     }
 
-    @Test("unscheduledWithDeadline() only returns inbox tasks that carry a deadline")
+    @Test("unscheduledWithDeadline() only returns backlog tasks that carry a deadline")
     func deadlinesWithoutDay() async throws {
         let (environment, clock) = try await makeEnvironment()
         var withDeadline = try await environment.tasks.quickCapture("File taxes")
@@ -67,17 +67,17 @@ struct TaskQueriesTests {
         #expect(result.map(\.id) == [withDeadline.id])
     }
 
-    @Test("sidebarCounts() counts inbox, today and upcoming work")
+    @Test("sidebarCounts() counts backlog, today and upcoming work")
     func sidebarCounts() async throws {
         let (environment, clock) = try await makeEnvironment()
-        _ = try await environment.tasks.quickCapture("Inbox item")
+        _ = try await environment.tasks.quickCapture("Backlog item")
         let todayTask = try await environment.tasks.quickCapture("Today item")
         let laterTask = try await environment.tasks.quickCapture("Later item")
         _ = try await environment.planning.addToPlan(todayTask.id, day: clock.today)
         _ = try await environment.planning.addToPlan(laterTask.id, day: clock.today.adding(days: 3))
 
         let counts = try await environment.queries.sidebarCounts(today: clock.today)
-        #expect(counts.inbox == 1)
+        #expect(counts.backlog == 1)
         #expect(counts.today == 1)
         #expect(counts.upcoming == 1)
         #expect(counts.overdue == 0)

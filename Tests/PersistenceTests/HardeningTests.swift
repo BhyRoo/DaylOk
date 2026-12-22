@@ -414,3 +414,30 @@ struct ArchiveTests {
             .importArchive(Data(json.utf8))
     }
 }
+
+@Suite("Trash storage")
+struct TrashStorageTests {
+    @Test("deleted_at round-trips and the trash filter selects the right rows")
+    func trashFilter() async throws {
+        let stack = try await DatabaseStack.inMemory()
+        let live = WorkTask(title: "Live")
+        let trashed = WorkTask(title: "Trashed", deletedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        try await stack.tasks.save([live, trashed])
+
+        #expect(try await stack.tasks.tasks(matching: TaskQuery()).map(\.id) == [live.id])
+        #expect(try await stack.tasks.tasks(matching: .trashed()).map(\.id) == [trashed.id])
+        #expect(try await stack.tasks.tasks(matching: TaskQuery(trash: .included)).count == 2)
+        #expect(try await stack.tasks.count(matching: .trashed()) == 1)
+        // Looking a task up by id still finds it, so it can be restored.
+        #expect(try await stack.tasks.task(id: trashed.id)?.deletedAt == trashed.deletedAt)
+    }
+
+    @Test("Migration v4 adds the trash column to an existing database")
+    func migrationAddsColumn() async throws {
+        #expect(Migrator().latestVersion >= 4)
+        let database = try SQLiteDatabase(path: ":memory:")
+        _ = try await Migrator().migrate(database)
+        let columns = try await database.query("PRAGMA table_info(tasks);").compactMap { $0.string("name") }
+        #expect(columns.contains("deleted_at"))
+    }
+}

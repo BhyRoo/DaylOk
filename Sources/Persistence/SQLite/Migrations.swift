@@ -50,7 +50,7 @@ public struct Migrator: Sendable {
         return latestVersion
     }
 
-    public static let all: [Migration] = [v1, v2, v3]
+    public static let all: [Migration] = [v1, v2, v3, v4, v5, v6, v7]
 
     static let v1 = Migration(version: 1, name: "initial-schema", sql: """
     CREATE TABLE categories (
@@ -203,5 +203,39 @@ extension Migrator {
     /// start/pause); a partial index keeps it from scanning every session ever.
     static let v3 = Migration(version: 3, name: "running-sessions-index", sql: """
     CREATE INDEX idx_sessions_running ON work_sessions(started_at) WHERE ended_at IS NULL;
+    """)
+}
+
+extension Migrator {
+    /// The Trash: a deleted task keeps its row (and its history) with
+    /// `deleted_at` set until it is restored, deleted permanently, or expires.
+    static let v4 = Migration(version: 4, name: "task-trash", sql: """
+    ALTER TABLE tasks ADD COLUMN deleted_at REAL;
+    CREATE INDEX idx_tasks_deleted ON tasks(deleted_at) WHERE deleted_at IS NOT NULL;
+    """)
+}
+
+extension Migrator {
+    /// Tasks created from a calendar event remember which occurrence, so the
+    /// calendar can show the meeting as already added.
+    static let v5 = Migration(version: 5, name: "task-calendar-link", sql: """
+    ALTER TABLE tasks ADD COLUMN calendar_event_id TEXT;
+    CREATE INDEX idx_tasks_calendar_event ON tasks(calendar_event_id) WHERE calendar_event_id IS NOT NULL;
+    """)
+}
+
+extension Migrator {
+    /// Story points per task, for velocity.
+    static let v6 = Migration(version: 6, name: "task-points", sql: """
+    ALTER TABLE tasks ADD COLUMN points INTEGER;
+    """)
+}
+
+extension Migrator {
+    /// Per-day working hours and allowed overtime on a plan.
+    static let v7 = Migration(version: 7, name: "plan-working-hours", sql: """
+    ALTER TABLE daily_plans ADD COLUMN workday_start INTEGER;
+    ALTER TABLE daily_plans ADD COLUMN workday_end INTEGER;
+    ALTER TABLE daily_plans ADD COLUMN overtime_minutes INTEGER;
     """)
 }

@@ -36,6 +36,12 @@ public struct AppSettings: Hashable, Codable, Sendable {
     /// How many tasks may run at the same time (see `ConcurrencyPolicy`).
     public var maxRunningTasks: Int
 
+    /// Show events from the user's calendars next to tasks. Off until the
+    /// user connects a calendar.
+    public var calendarSyncEnabled: Bool
+    /// Calendars the user chose not to show (`CalendarInfo.id`).
+    public var hiddenCalendarIDs: Set<String>
+
     /// Allowed range for `maxRunningTasks`.
     public static let runningTaskLimitRange = 1...5
 
@@ -61,7 +67,9 @@ public struct AppSettings: Hashable, Codable, Sendable {
         recurringGenerationHorizonDays: Int = 14,
         showsMenuBarExtra: Bool = true,
         keepsRunningWhenWindowClosed: Bool = true,
-        maxRunningTasks: Int = ConcurrencyPolicy.maxRunningTasks
+        maxRunningTasks: Int = ConcurrencyPolicy.maxRunningTasks,
+        calendarSyncEnabled: Bool = false,
+        hiddenCalendarIDs: Set<String> = []
     ) {
         self.workdayStartMinutes = workdayStartMinutes
         self.workdayEndMinutes = workdayEndMinutes
@@ -85,6 +93,8 @@ public struct AppSettings: Hashable, Codable, Sendable {
         self.showsMenuBarExtra = showsMenuBarExtra
         self.keepsRunningWhenWindowClosed = keepsRunningWhenWindowClosed
         self.maxRunningTasks = maxRunningTasks
+        self.calendarSyncEnabled = calendarSyncEnabled
+        self.hiddenCalendarIDs = hiddenCalendarIDs
     }
 
     // MARK: - Coding
@@ -119,10 +129,12 @@ public struct AppSettings: Hashable, Codable, Sendable {
         showsMenuBarExtra = try container.decodeIfPresent(Bool.self, forKey: .showsMenuBarExtra) ?? fallback.showsMenuBarExtra
         keepsRunningWhenWindowClosed = try container.decodeIfPresent(Bool.self, forKey: .keepsRunningWhenWindowClosed) ?? fallback.keepsRunningWhenWindowClosed
         maxRunningTasks = try container.decodeIfPresent(Int.self, forKey: .maxRunningTasks) ?? fallback.maxRunningTasks
+        calendarSyncEnabled = try container.decodeIfPresent(Bool.self, forKey: .calendarSyncEnabled) ?? fallback.calendarSyncEnabled
+        hiddenCalendarIDs = try container.decodeIfPresent(Set<String>.self, forKey: .hiddenCalendarIDs) ?? fallback.hiddenCalendarIDs
     }
 
     private enum CodingKeys: String, CodingKey {
-        case workdayStartMinutes, workdayEndMinutes, defaultEstimateMinutes, maxCriticalTasksPerDay, maxHighPriorityTasksPerDay, workingWeekdays, notificationsEnabled, taskStartRemindersEnabled, deadlineRemindersEnabled, overdueRemindersEnabled, morningPlanningReminderEnabled, morningPlanningMinutes, dailyReviewReminderEnabled, dailyReviewMinutes, deadlineLeadMinutes, recommendationMinimumOccurrences, recommendationConfidence, recommendationWindowDays, recurringGenerationHorizonDays, showsMenuBarExtra, keepsRunningWhenWindowClosed, maxRunningTasks
+        case workdayStartMinutes, workdayEndMinutes, defaultEstimateMinutes, maxCriticalTasksPerDay, maxHighPriorityTasksPerDay, workingWeekdays, notificationsEnabled, taskStartRemindersEnabled, deadlineRemindersEnabled, overdueRemindersEnabled, morningPlanningReminderEnabled, morningPlanningMinutes, dailyReviewReminderEnabled, dailyReviewMinutes, deadlineLeadMinutes, recommendationMinimumOccurrences, recommendationConfidence, recommendationWindowDays, recurringGenerationHorizonDays, showsMenuBarExtra, keepsRunningWhenWindowClosed, maxRunningTasks, calendarSyncEnabled, hiddenCalendarIDs
     }
 
     public static let `default` = AppSettings()

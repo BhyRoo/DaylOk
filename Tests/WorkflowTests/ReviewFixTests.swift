@@ -250,8 +250,8 @@ struct ReviewFixTests {
     func confirmPlanIsOneCommit() async throws {
         let (environment, clock, _) = try await makeEnvironment()
         let today = clock.today
-        let inbox = WorkTask(title: "On the day but still inbox", status: .inbox, plannedDay: today)
-        try await environment.stack.tasks.save(inbox)
+        let backlog = WorkTask(title: "On the day but still backlog", status: .backlog, plannedDay: today)
+        try await environment.stack.tasks.save(backlog)
 
         let writer = RecordingWriter(base: environment.stack.writer)
         let planning = makePlanning(environment, clock: clock, writer: writer)
@@ -261,17 +261,17 @@ struct ReviewFixTests {
         let commits = writer.commits
         #expect(commits.count == 1)
         #expect(commits.first?.plans.count == 1)
-        #expect(commits.first?.tasks.map(\.id) == [inbox.id])
+        #expect(commits.first?.tasks.map(\.id) == [backlog.id])
         #expect(commits.first?.events.contains { $0.kind == .statusChanged && $0.toStatus == .planned } == true)
-        #expect(try await environment.stack.tasks.task(id: inbox.id)?.status == .planned)
+        #expect(try await environment.stack.tasks.task(id: backlog.id)?.status == .planned)
     }
 
     @Test("A failed plan confirmation leaves nothing half-written")
     func confirmPlanFailureWritesNothing() async throws {
         let (environment, clock, _) = try await makeEnvironment()
         let today = clock.today
-        let inbox = WorkTask(title: "On the day but still inbox", status: .inbox, plannedDay: today)
-        try await environment.stack.tasks.save(inbox)
+        let backlog = WorkTask(title: "On the day but still backlog", status: .backlog, plannedDay: today)
+        try await environment.stack.tasks.save(backlog)
 
         let writer = RecordingWriter(base: environment.stack.writer, failing: true)
         let planning = makePlanning(environment, clock: clock, writer: writer)
@@ -280,7 +280,7 @@ struct ReviewFixTests {
             try await planning.confirmPlan(day: today)
         }
         #expect(try await environment.stack.plans.plan(day: today) == nil)
-        #expect(try await environment.stack.tasks.task(id: inbox.id)?.status == .inbox)
+        #expect(try await environment.stack.tasks.task(id: backlog.id)?.status == .backlog)
     }
 
     @Test("A precondition that fails rolls the whole change set back")
@@ -313,11 +313,11 @@ struct ReviewFixTests {
         try await environment.planning.removeFromPlan(task.id)
 
         let stored = try #require(try await environment.stack.tasks.task(id: task.id))
-        #expect(stored.status == .inbox)
+        #expect(stored.status == .backlog)
         #expect(stored.plannedDay == nil)
         #expect(stored.scheduledStartMinutes == nil)
         let timeline = try await environment.tasks.timeline(task.id)
-        #expect(timeline.contains { $0.kind == .statusChanged && $0.toStatus == .inbox })
+        #expect(timeline.contains { $0.kind == .statusChanged && $0.toStatus == .backlog })
         #expect(!notifications.pending.contains { $0.taskID == task.id && $0.title.hasPrefix("Time to start") })
     }
 

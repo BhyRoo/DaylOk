@@ -12,7 +12,11 @@ public enum TaskCommand: Hashable, Sendable {
     case complete
     case reopen
     case cancel(reason: String?)
-    case delete
+    /// Deleting is reversible: the task goes to the Trash.
+    case moveToTrash
+    case restoreFromTrash
+    /// Skips the Trash; only offered from inside it.
+    case deletePermanently
     case changePriority(Priority)
     case plan(on: EpochDay)
     case removeFromPlan
@@ -22,9 +26,30 @@ public enum TaskCommand: Hashable, Sendable {
         task.status == .inProgress ? .pause : .start
     }
 
-    /// Complete an open task, reopen a finished one.
-    public static func toggleCompletion(_ task: WorkTask) -> TaskCommand {
-        task.status.isOpen ? .complete : .reopen
+    /// The checkbox action: complete started work, reopen finished work.
+    /// `nil` for work not started yet — it has to be started first.
+    public static func toggleCompletion(_ task: WorkTask) -> TaskCommand? {
+        if !task.status.isOpen { return .reopen }
+        return task.status.hasStarted ? .complete : nil
+    }
+
+    /// The lifecycle buttons a task offers right now, in order. One rule for
+    /// every screen: Start first; Complete only once started (with Pause or
+    /// Resume); Reopen only once closed. Start and Complete never appear
+    /// together.
+    public static func actions(for task: WorkTask) -> [TaskCommand] {
+        switch task.status {
+        case .backlog, .planned: [.start]
+        case .inProgress: [.pause, .complete]
+        case .paused: [.start, .complete]
+        case .completed, .cancelled: [.reopen]
+        }
+    }
+
+    /// The title as shown for `task`: starting paused work reads "Resume".
+    public func title(for task: WorkTask) -> String {
+        if self == .start, task.status == .paused { return String(localized: "Resume") }
+        return title
     }
 
     /// Short button title.
@@ -35,10 +60,12 @@ public enum TaskCommand: Hashable, Sendable {
         case .complete: String(localized: "Complete")
         case .reopen: String(localized: "Reopen")
         case .cancel: String(localized: "Cancel task")
-        case .delete: String(localized: "Delete")
+        case .moveToTrash: String(localized: "Move to Trash")
+        case .restoreFromTrash: String(localized: "Restore")
+        case .deletePermanently: String(localized: "Delete Permanently")
         case let .changePriority(priority): priority.title
         case .plan: String(localized: "Plan")
-        case .removeFromPlan: String(localized: "Move to Inbox")
+        case .removeFromPlan: String(localized: "Move to Backlog")
         }
     }
 
@@ -50,7 +77,9 @@ public enum TaskCommand: Hashable, Sendable {
         case .complete: "checkmark"
         case .reopen: "arrow.uturn.backward"
         case .cancel: "xmark.circle"
-        case .delete: "trash"
+        case .moveToTrash: "trash"
+        case .restoreFromTrash: "arrow.uturn.backward.circle"
+        case .deletePermanently: "xmark.bin"
         case .changePriority: "flag"
         case .plan: "calendar.badge.plus"
         case .removeFromPlan: "tray"

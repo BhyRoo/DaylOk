@@ -19,6 +19,7 @@ public struct TaskPatch: Equatable, Sendable {
     public var scheduledStartMinutes: Int??
     public var dueAt: Date??
     public var estimatedMinutes: Int??
+    public var points: Int??
 
     public init(
         title: String? = nil,
@@ -28,7 +29,8 @@ public struct TaskPatch: Equatable, Sendable {
         plannedDay: EpochDay?? = nil,
         scheduledStartMinutes: Int?? = nil,
         dueAt: Date?? = nil,
-        estimatedMinutes: Int?? = nil
+        estimatedMinutes: Int?? = nil,
+        points: Int?? = nil
     ) {
         self.title = title
         self.details = details
@@ -38,6 +40,7 @@ public struct TaskPatch: Equatable, Sendable {
         self.scheduledStartMinutes = scheduledStartMinutes
         self.dueAt = dueAt
         self.estimatedMinutes = estimatedMinutes
+        self.points = points
     }
 
     /// The editable differences between two versions of the same task. Any
@@ -54,6 +57,7 @@ public struct TaskPatch: Equatable, Sendable {
         }
         if new.dueAt != old.dueAt { dueAt = .some(new.dueAt) }
         if new.estimatedMinutes != old.estimatedMinutes { estimatedMinutes = .some(new.estimatedMinutes) }
+        if new.points != old.points { points = .some(new.points) }
     }
 
     public var isEmpty: Bool { self == TaskPatch() }

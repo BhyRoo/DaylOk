@@ -209,3 +209,47 @@ Status: `[ ]` belum · `[~]` sebagian (lihat **Sisa**) · `[x]` selesai
 
 ### [x] T38. Data dan identitas brand Kynora
 - Rename DaylOk → Kynora, bundle id `com.kynora.app`, pemindahan folder data lama (`LegacyDataMigration`).
+
+### [x] T39. Fitur Trash untuk hapus task
+- Hapus = pindah ke Trash (banner *Undo*), bisa restore, hapus permanen, atau kosongkan Trash; otomatis terhapus setelah 30 hari. Schema v4 (`tasks.deleted_at`).
+
+### [x] T40. Upcoming sebagai kalender + sinkron Calendar
+- Tampilan bulan: task (chip dengan checkbox) dibedakan dari event kalender (garis warna kalender), ikon undangan dan bentrok per hari.
+- Sinkron baca-saja lewat EventKit, pilih kalender yang tampil, event bisa di-*Add as task*; bentrok task–meeting terlihat di detail hari. Schema v5 (`tasks.calendar_event_id`).
+
+### [x] T41. Gabung Workload + Today Planning menjadi Today
+- Today menampilkan ajakan "Plan your day" sampai rencana hari itu dikonfirmasi; setelah itu menjadi workload (Gantt task + meeting, task berjalan, rencana).
+- Today Planning menjadi modal: bucket (carry over & yang masih berjalan dari hari sebelumnya, due today, high priority, recurring, Inbox, deadline) di kiri; Gantt hari ini + pilih jam dari slot kosong di kanan. Modal muncul otomatis saat task dipindah ke hari ini.
+
+### [x] T42. Gantt satu baris per task: plan vs actual, progres, velocity
+- Setiap task (dan meeting) punya baris sendiri: bar plan (garis luar) dan bar actual (padat) yang hanya terbentuk dari Start/Pause/Complete — jeda terlihat sebagai celah, tidak bisa digeser.
+- Tiap baris menampilkan actual/plan dan %; task selesai menampilkan lebih cepat/lebih lama dari rencana.
+- Story points per task (task detail & modal planning), velocity poin per hari kerja, dan peringatan bila rencana hari ini jauh di atas velocity. Schema v6 (`tasks.points`).
+
+### [x] T43. Modal Today Planning: tab Today's plan dan Today's Gantt
+- Sisi kanan modal dipisah menjadi dua tab. Klik baris di Gantt membuka tab plan dan menyorot task itu untuk diatur jamnya.
+
+### [x] T44. Inbox menjadi Backlog; tanggal di Quick Add
+- Semua tampilan dan kode memakai "Backlog" (nilai tersimpan status tetap `"inbox"` agar data lama terbaca).
+- Quick Add punya baris **Date** yang selalu terlihat: Backlog / Today / Tomorrow / tanggal lain, plus deadline di *Add details*.
+
+### [x] T45. Upcoming jadi satu section kalender + panel kanan
+- Detail hari tidak lagi di bawah kalender: klik tanggal membuka panel di sisi kanan berisi bentrok, jadwal, task tanpa jam, dan deadline hari itu. Klik tanggal yang sama lagi (atau ✕ / Esc) menutupnya.
+- Klik task di panel membuka task detail di panel yang sama, dengan tombol kembali ke daftar hari itu — kalender tidak pernah tertutup.
+- Tombol **+** di panel membuka Quick Add dengan tanggal hari itu. *Add details* di Quick Add terbuka secara default.
+- Task Backlog yang punya deadline tampil di tanggal deadline-nya (🚩, garis putus-putus) dengan tombol *Plan*; deadline sebelum bulan ini tetap dalam kartu kecil.
+- Task selesai diringkas menjadi "✓ N done" di sel; sel otomatis ringkas (tanpa jam) saat kolom sempit.
+
+### [x] T46. Today: tab Today's plan dan Today's Gantt
+- Setelah hari di-plan, halaman Today memakai dua tab seperti modal planning: **Today's plan** (Progress + daftar task plan) dan **Today's Gantt** (plan vs actual + meeting). Task berjalan dan *Watch out* tetap di atas tab.
+
+### [x] T47. Gantt penuh + jam kerja per hari (telat / lembur)
+- Gantt di tab Today dan di modal planning mengisi seluruh tinggi area (garis jam dan garis *now* sampai bawah; baris di-scroll di dalam bila banyak).
+- Sumbu jam melebar otomatis mengikuti plan, actual, meeting dan *now*; di luar jam kerja diredupkan, lembur diberi pita kuning.
+- Tombol jam kerja di Today dan modal planning: geser jam mulai (hari ikut bergeser, mis. 10–19), ubah jam selesai, lembur 0–2 jam, atau kembali ke jam biasa. Hanya berlaku untuk hari itu; kapasitas, sisa waktu hari ini, dan saran slot ikut menyesuaikan. Schema v7 (`daily_plans.workday_start`, `workday_end`, `overtime_minutes`).
+
+### [x] T48. Task wajib di-Start sebelum Complete
+- State machine: `backlog`/`planned` tidak bisa langsung ke `completed` — hanya dari `inProgress`/`paused` (`TaskStatus.hasStarted`), dengan pesan "Start … before completing it".
+- Satu aturan tombol untuk semua tampilan (`TaskCommand.actions(for:)`): belum mulai → **Start**; berjalan → **Pause + Complete**; dijeda → **Resume + Complete**; selesai/batal → **Reopen** saja. Start dan Complete tidak pernah muncul bersamaan.
+- Checkbox di daftar (`CompletionToggle`): lingkaran putus-putus tidak aktif sebelum di-start; bisa diklik untuk complete setelah di-start; reopen setelah selesai. Panel hari Upcoming mendapat tombol Start/Pause.
+- Toolbar Today otomatis menjadi ikon saja saat ruang sempit (panel detail terbuka).

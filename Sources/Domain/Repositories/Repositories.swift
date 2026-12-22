@@ -9,6 +9,17 @@ public struct TaskQuery: Hashable, Sendable {
         case dueDate
         case createdAt
         case updatedAt
+        case deletedAt
+    }
+
+    /// Whether trashed tasks are part of the result.
+    public enum TrashFilter: Hashable, Sendable {
+        /// Live tasks only — what every normal screen and engine sees.
+        case excluded
+        /// Only tasks in the Trash.
+        case only
+        /// Everything.
+        case included
     }
 
     public var statuses: Set<TaskStatus>?
@@ -21,6 +32,9 @@ public struct TaskQuery: Hashable, Sendable {
     public var sort: Sort
     public var ascending: Bool
     public var limit: Int?
+    public var trash: TrashFilter
+    /// Only tasks created from these calendar events.
+    public var calendarEventIDs: Set<String>?
 
     public init(
         statuses: Set<TaskStatus>? = nil,
@@ -32,7 +46,9 @@ public struct TaskQuery: Hashable, Sendable {
         templateID: TemplateID? = nil,
         sort: Sort = .updatedAt,
         ascending: Bool = false,
-        limit: Int? = nil
+        limit: Int? = nil,
+        trash: TrashFilter = .excluded,
+        calendarEventIDs: Set<String>? = nil
     ) {
         self.statuses = statuses
         self.categoryIDs = categoryIDs
@@ -44,18 +60,25 @@ public struct TaskQuery: Hashable, Sendable {
         self.sort = sort
         self.ascending = ascending
         self.limit = limit
+        self.trash = trash
+        self.calendarEventIDs = calendarEventIDs
     }
 
     public static func open() -> TaskQuery {
-        TaskQuery(statuses: [.inbox, .planned, .inProgress, .paused])
+        TaskQuery(statuses: [.backlog, .planned, .inProgress, .paused])
     }
 
     public static func planned(on day: EpochDay) -> TaskQuery {
         TaskQuery(plannedDayRange: day.value...day.value, sort: .planOrder, ascending: true)
     }
 
-    public static func inbox() -> TaskQuery {
-        TaskQuery(statuses: [.inbox], unplannedOnly: true, sort: .createdAt)
+    public static func backlog() -> TaskQuery {
+        TaskQuery(statuses: [.backlog], unplannedOnly: true, sort: .createdAt)
+    }
+
+    /// Everything in the Trash, most recently deleted first.
+    public static func trashed() -> TaskQuery {
+        TaskQuery(sort: .deletedAt, trash: .only)
     }
 }
 
@@ -218,4 +241,18 @@ extension AttachmentRepository {
         for id in uniqued(taskIDs) { result += try await attachments(taskID: id) }
         return result.sorted { $0.createdAt < $1.createdAt }
     }
+}
+
+/// Read access to the user's calendars. The EventKit implementation lives in
+/// Services; tests and screenshots use a fixed list of events.
+public protocol CalendarEventSource: Sendable {
+    func access() async -> CalendarAccess
+    /// Asks the user (once) for permission; returns the resulting access.
+    func requestAccess() async throws -> CalendarAccess
+    func calendars() async -> [CalendarInfo]
+    /// Every event occurrence overlapping `start..<end`, across all calendars.
+    func events(from start: Date, to end: Date) async throws -> [CalendarEvent]
+    /// Emits whenever the calendar database changes (a new invitation, a
+    /// moved meeting, a sync from another device).
+    func changes() -> AsyncStream<Void>
 }

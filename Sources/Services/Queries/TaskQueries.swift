@@ -21,12 +21,12 @@ public struct TaskQueries: Sendable {
     }
 
     /// Unscheduled capture, narrowed by the list filters.
-    public func inbox(
+    public func backlog(
         searchText: String? = nil,
         categoryIDs: Set<CategoryID> = [],
         priorities: Set<Priority> = []
     ) async throws -> [WorkTask] {
-        var query = TaskQuery.inbox()
+        var query = TaskQuery.backlog()
         let trimmed = searchText?.trimmingCharacters(in: .whitespaces) ?? ""
         query.searchText = trimmed.isEmpty ? nil : trimmed
         if !categoryIDs.isEmpty { query.categoryIDs = categoryIDs }
@@ -40,7 +40,7 @@ public struct TaskQueries: Sendable {
         let range = day.value...day.adding(days: max(0, horizonDays)).value
         let found = try await tasks.tasks(
             matching: TaskQuery(
-                statuses: [.inbox, .planned, .inProgress, .paused],
+                statuses: [.backlog, .planned, .inProgress, .paused],
                 plannedDayRange: range,
                 sort: .planOrder,
                 ascending: true
@@ -50,11 +50,11 @@ public struct TaskQueries: Sendable {
         return grouped.keys.sorted().map { ($0, grouped[$0] ?? []) }
     }
 
-    /// Inbox tasks that carry a deadline but have no planned day yet,
+    /// Backlog tasks that carry a deadline but have no planned day yet,
     /// soonest deadline first.
     public func unscheduledWithDeadline() async throws -> [WorkTask] {
         try await tasks
-            .tasks(matching: TaskQuery(statuses: [.inbox], sort: .dueDate, ascending: true))
+            .tasks(matching: TaskQuery(statuses: [.backlog], sort: .dueDate, ascending: true))
             .filter { $0.dueAt != nil }
     }
 
@@ -71,32 +71,35 @@ public struct TaskQueries: Sendable {
     public func sidebarCounts(today: EpochDay) async throws -> SidebarCountsSnapshot {
         let calendar = timeSource.calendar
         let now = timeSource.now
-        let inbox = try await tasks.count(matching: .inbox())
+        let backlog = try await tasks.count(matching: .backlog())
         let planned = try await tasks.tasks(matching: .planned(on: today))
         let open = try await tasks.tasks(matching: .open())
         return SidebarCountsSnapshot(
-            inbox: inbox,
+            backlog: backlog,
             today: planned.count(where: { $0.status.isOpen }),
             overdue: open.count(where: {
                 $0.isOverdue(at: now, calendar: calendar) || $0.isCarryOverCandidate(at: now, calendar: calendar)
             }),
-            upcoming: open.count(where: { $0.plannedDay.map { $0 > today } ?? false })
+            upcoming: open.count(where: { $0.plannedDay.map { $0 > today } ?? false }),
+            trash: try await tasks.count(matching: .trashed())
         )
     }
 }
 
 /// The sidebar's badge numbers at one moment.
 public struct SidebarCountsSnapshot: Hashable, Sendable {
-    public var inbox: Int
+    public var backlog: Int
     public var today: Int
     public var overdue: Int
     public var upcoming: Int
+    public var trash: Int
 
-    public init(inbox: Int = 0, today: Int = 0, overdue: Int = 0, upcoming: Int = 0) {
-        self.inbox = inbox
+    public init(backlog: Int = 0, today: Int = 0, overdue: Int = 0, upcoming: Int = 0, trash: Int = 0) {
+        self.backlog = backlog
         self.today = today
         self.overdue = overdue
         self.upcoming = upcoming
+        self.trash = trash
     }
 }
 

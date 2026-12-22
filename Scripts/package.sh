@@ -41,8 +41,10 @@ cat > "${DEST}/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticTermination</key><true/>
-    <key>NSHumanReadableCopyright</key><string>Personal work management for macOS.</string>
+    <key>NSHumanReadableCopyright</key><string>Kynora — Track Your Day. Grow Every Day.</string>
     <key>NSUserNotificationAlertStyle</key><string>alert</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Kynora shows your meetings and invitations next to your tasks, so you can spot clashes and add events to your plan. It only reads your calendars.</string>
+    <key>NSCalendarsUsageDescription</key><string>Kynora shows your meetings and invitations next to your tasks, so you can spot clashes and add events to your plan. It only reads your calendars.</string>
     <key>LSUIElement</key><false/>
 </dict>
 </plist>

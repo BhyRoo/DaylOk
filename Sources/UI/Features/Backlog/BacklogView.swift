@@ -35,7 +35,7 @@ final class TaskListModel {
     func reload(_ app: AppModel, debounce: Duration = .milliseconds(200)) async {
         do {
             if !isLoading { try await Task.sleep(for: debounce) }
-            let found = try await app.environment.queries.inbox(
+            let found = try await app.environment.queries.backlog(
                 searchText: searchText,
                 categoryIDs: selectedCategories,
                 priorities: selectedPriorities
@@ -52,7 +52,7 @@ final class TaskListModel {
 }
 
 /// Unscheduled capture. Everything lands here first unless it was given a day.
-struct InboxView: View {
+struct BacklogView: View {
     @Environment(AppModel.self) private var app
     @ViewState private var model: TaskListModel
 
@@ -64,8 +64,8 @@ struct InboxView: View {
         @Bindable var model = model
 
         PageScaffold(
-            title: "Inbox",
-            subtitle: String(localized: "\(model.tasks.count) unscheduled task(s)"),
+            title: "Backlog",
+            subtitle: String(AttributedString(localized: "^[\(model.tasks.count) unscheduled task](inflect: true)").characters),
             toolbar: {
                 Button { app.openQuickAdd() } label: { Label("Quick Add", systemImage: "plus") }
                     .buttonStyle(.borderedProminent)
@@ -77,7 +77,7 @@ struct InboxView: View {
                 if model.tasks.isEmpty {
                     EmptyStateView(
                         systemImage: "tray",
-                        title: model.isLoading ? "Loading…" : "Inbox is clear",
+                        title: model.isLoading ? "Loading…" : "Backlog is clear",
                         message: "Capture anything that comes up with ⌘N — sort it into a day later.",
                         actionTitle: "Capture a task",
                         action: { app.openQuickAdd() }

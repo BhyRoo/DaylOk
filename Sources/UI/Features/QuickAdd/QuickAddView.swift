@@ -11,14 +11,19 @@ import Services
 final class QuickAddModel {
     var input = ""
     var suggestion: TaskSuggestion?
-    var isAdvancedShown = false
+    /// Details start open: priority, estimate, deadline and notes are part of
+    /// adding a task, not an afterthought.
+    var isAdvancedShown = true
     var isSaving = false
 
     // Overrides, applied on top of the suggestion.
     var priorityOverride: Priority?
     var categoryOverride: CategoryID?
     var estimateOverride: Int?
-    var plannedDayOverride: EpochDay?
+    /// `nil` = keep what the text says; `.some(nil)` = Backlog (no day).
+    var plannedDayOverride: EpochDay??
+    /// `nil` = keep what the text says; `.some(nil)` = no deadline.
+    var dueOverride: Date??
     var notes = ""
 
     private var pendingTask: Task<Void, Never>?
@@ -51,7 +56,12 @@ final class QuickAddModel {
         if let priorityOverride { suggestion.priority = priorityOverride }
         if let categoryOverride { suggestion.categoryID = categoryOverride }
         if let estimateOverride { suggestion.estimateMinutes = estimateOverride }
-        if let plannedDayOverride { suggestion.plannedDay = plannedDayOverride }
+        if let plannedDayOverride {
+            suggestion.plannedDay = plannedDayOverride
+            // A start time only means something on a day.
+            if plannedDayOverride == nil { suggestion.startMinutes = nil }
+        }
+        if let dueOverride { suggestion.dueDate = dueOverride }
         return suggestion
     }
 
@@ -75,8 +85,9 @@ final class QuickAddModel {
         categoryOverride = nil
         estimateOverride = nil
         plannedDayOverride = nil
+        dueOverride = nil
         notes = ""
-        isAdvancedShown = false
+        isAdvancedShown = true
     }
 }
 
@@ -103,6 +114,8 @@ struct QuickAddView: View {
             .padding(12)
             .background(Theme.subtleBackground, in: RoundedRectangle(cornerRadius: 10))
 
+            dateRow
+
             if let suggestion = model.resolved {
                 suggestionSummary(suggestion)
             } else {
@@ -112,7 +125,7 @@ struct QuickAddView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if model.isAdvancedShown, model.resolved != nil {
+            if model.isAdvancedShown {
                 advancedFields
             }
 
@@ -121,7 +134,6 @@ struct QuickAddView: View {
                     model.isAdvancedShown.toggle()
                 }
                 .buttonStyle(.link)
-                .disabled(model.resolved == nil)
 
                 Spacer()
 
@@ -136,7 +148,92 @@ struct QuickAddView: View {
         .padding(18)
         .frame(width: 560)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { isInputFocused = true }
+        .onAppear {
+            isInputFocused = true
+            if let day = app.router.quickAddDay {
+                model.plannedDayOverride = .some(day)
+                app.router.quickAddDay = nil
+            }
+        }
+    }
+
+    // MARK: - Date
+
+    /// The day the task is for, always in view: Backlog (no day yet), Today,
+    /// Tomorrow, or any date. Typing "tomorrow" or "friday" sets it too; a
+    /// choice made here wins over the text.
+    private var dateRow: some View {
+        let day = selectedDay
+        return HStack(spacing: 10) {
+            Label("Date", systemImage: "calendar")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 58, alignment: .leading)
+            Picker("Date", selection: Binding(
+                get: { preset(for: day) },
+                set: { choose($0) }
+            )) {
+                Text("Backlog").tag(DatePreset.backlog)
+                Text("Today").tag(DatePreset.today)
+                Text("Tomorrow").tag(DatePreset.tomorrow)
+                Text("Other date").tag(DatePreset.other)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            if let day {
+                DatePicker(
+                    "Day",
+                    selection: Binding(
+                        get: { app.calendar.date(from: day) },
+                        set: { model.plannedDayOverride = .some(app.calendar.epochDay(for: $0)) }
+                    ),
+                    in: app.calendar.date(from: app.today)...,
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .datePickerStyle(.field)
+                .fixedSize()
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private enum DatePreset: Hashable { case backlog, today, tomorrow, other }
+
+    /// The day in effect: the user's choice, else what the text implies.
+    /// The deadline shown in details: a picked one wins, even before the text
+    /// has been parsed into a suggestion.
+    private var deadline: Date? {
+        if let override = model.dueOverride { return override }
+        return model.resolved?.dueDate
+    }
+
+    private var selectedDay: EpochDay? {
+        if let override = model.plannedDayOverride { return override }
+        return model.suggestion?.plannedDay
+    }
+
+    private func preset(for day: EpochDay?) -> DatePreset {
+        switch day {
+        case nil: .backlog
+        case app.today: .today
+        case app.today.adding(days: 1): .tomorrow
+        default: .other
+        }
+    }
+
+    private func choose(_ preset: DatePreset) {
+        switch preset {
+        case .backlog: model.plannedDayOverride = .some(nil)
+        case .today: model.plannedDayOverride = .some(app.today)
+        case .tomorrow: model.plannedDayOverride = .some(app.today.adding(days: 1))
+        case .other:
+            // Start the picker two days out; the date field is right there to change it.
+            let current = selectedDay
+            let start = current.map { $0 > app.today.adding(days: 1) ? $0 : app.today.adding(days: 2) } ?? app.today.adding(days: 2)
+            model.plannedDayOverride = .some(start)
+        }
     }
 
     private func suggestionSummary(_ suggestion: TaskSuggestion) -> some View {
@@ -148,7 +245,7 @@ struct QuickAddView: View {
                 if let day = suggestion.plannedDay {
                     chip("calendar", app.dayLabel(day))
                 } else {
-                    chip("tray", "Inbox")
+                    chip("tray", "Backlog")
                 }
                 if let start = suggestion.startMinutes {
                     chip("clock", app.formattedMinutesOfDay(start))
@@ -184,7 +281,7 @@ struct QuickAddView: View {
             GridRow {
                 Text("Priority").font(.caption).foregroundStyle(.secondary)
                 Picker("Priority", selection: Binding(
-                    get: { model.resolved?.priority ?? .medium },
+                    get: { model.priorityOverride ?? model.resolved?.priority ?? .medium },
                     set: { model.priorityOverride = $0 }
                 )) {
                     ForEach(Priority.allCases.reversed(), id: \.self) { Text($0.title).tag($0) }
@@ -194,7 +291,7 @@ struct QuickAddView: View {
 
                 Text("Category").font(.caption).foregroundStyle(.secondary)
                 Picker("Category", selection: Binding(
-                    get: { model.resolved?.categoryID },
+                    get: { model.categoryOverride ?? model.resolved?.categoryID },
                     set: { model.categoryOverride = $0 }
                 )) {
                     Text("None").tag(CategoryID?.none)
@@ -206,7 +303,7 @@ struct QuickAddView: View {
             GridRow {
                 Text("Estimate").font(.caption).foregroundStyle(.secondary)
                 Picker("Estimate", selection: Binding(
-                    get: { model.resolved?.estimateMinutes ?? 30 },
+                    get: { model.estimateOverride ?? model.resolved?.estimateMinutes ?? 30 },
                     set: { model.estimateOverride = $0 }
                 )) {
                     ForEach([5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240], id: \.self) {
@@ -216,18 +313,32 @@ struct QuickAddView: View {
                 .labelsHidden()
                 .frame(width: 140)
 
-                Text("Plan for").font(.caption).foregroundStyle(.secondary)
-                Picker("Plan for", selection: Binding(
-                    get: { model.resolved?.plannedDay },
-                    set: { model.plannedDayOverride = $0 }
-                )) {
-                    Text("Inbox").tag(EpochDay?.none)
-                    Text("Today").tag(EpochDay?.some(app.today))
-                    Text("Tomorrow").tag(EpochDay?.some(app.today.adding(days: 1)))
-                    Text("Next week").tag(EpochDay?.some(app.today.adding(days: 7)))
+                Text("Deadline").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if let due = deadline {
+                        DatePicker(
+                            "Deadline",
+                            selection: Binding(get: { due }, set: { model.dueOverride = .some($0) }),
+                            displayedComponents: [.date, .hourAndMinute]
+                        )
+                        .labelsHidden()
+                        .datePickerStyle(.field)
+                        Button {
+                            model.dueOverride = .some(nil)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .help("No deadline")
+                        .accessibilityLabel("Remove deadline")
+                    } else {
+                        Button("Add deadline") {
+                            let day = selectedDay ?? app.today
+                            model.dueOverride = .some(app.calendar.date(day: day, minutesFromMidnight: app.settings.workdayEndMinutes))
+                        }
+                    }
                 }
-                .labelsHidden()
-                .frame(width: 170)
             }
         }
 

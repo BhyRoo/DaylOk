@@ -23,7 +23,7 @@ public struct SessionStore: WorkSessionRepository {
     public func sessions(in range: ClosedRange<Date>) async throws -> [WorkSession] {
         try await Self.fetch(
             database,
-            "WHERE started_at <= ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY started_at",
+            "WHERE started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)\(Self.liveTasksOnly) ORDER BY started_at",
             [.date(range.upperBound), .date(range.lowerBound)]
         )
     }

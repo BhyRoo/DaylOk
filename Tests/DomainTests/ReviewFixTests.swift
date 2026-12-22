@@ -72,23 +72,23 @@ struct LifecycleInvariantTests {
     private var lifecycle: TaskLifecycle { TaskLifecycle(calendar: calendar) }
     private var now: Date { Fixture.date("2026-03-03 10:00", calendar: calendar) }
 
-    @Test("Moving to the Inbox takes the task off its day and time")
-    func inboxClearsDay() throws {
+    @Test("Moving to the Backlog takes the task off its day and time")
+    func backlogClearsDay() throws {
         var task = Fixture.task("Planned", day: Fixture.day("2026-03-05", calendar: calendar), start: 600)
         task.status = .planned
-        let moved = try lifecycle.transition(task, to: .inbox, at: now)
+        let moved = try lifecycle.transition(task, to: .backlog, at: now)
         #expect(moved.task.plannedDay == nil)
         #expect(moved.task.scheduledStartMinutes == nil)
 
         var cancelled = Fixture.task("Dropped", day: Fixture.day("2026-03-05", calendar: calendar))
         cancelled.status = .cancelled
-        #expect(try lifecycle.transition(cancelled, to: .inbox, at: now).task.plannedDay == nil)
+        #expect(try lifecycle.transition(cancelled, to: .backlog, at: now).task.plannedDay == nil)
     }
 
     @Test("A planned task always has a day")
     func plannedHasDay() throws {
-        let inbox = Fixture.task("Idea", status: .inbox)
-        let planned = try lifecycle.transition(inbox, to: .planned, at: now)
+        let backlog = Fixture.task("Idea", status: .backlog)
+        let planned = try lifecycle.transition(backlog, to: .planned, at: now)
         #expect(planned.task.plannedDay == calendar.epochDay(for: now))
 
         var cancelled = Fixture.task("Dropped", day: nil)
@@ -98,10 +98,25 @@ struct LifecycleInvariantTests {
 
     @Test("Reopening completed work resets its progress")
     func reopenResetsProgress() throws {
-        let done = try lifecycle.complete(Fixture.task("Done", day: calendar.epochDay(for: now)), at: now)
+        let started = try lifecycle.start(Fixture.task("Done", day: calendar.epochDay(for: now)), at: now)
+        let done = try lifecycle.complete(started.task, at: now)
         #expect(done.task.completionPercent == 100)
         #expect(try lifecycle.transition(done.task, to: .planned, at: now).task.completionPercent == 0)
         #expect(try lifecycle.transition(done.task, to: .inProgress, at: now).task.completionPercent == 0)
+    }
+
+    @Test("A task is started before it can be completed; paused work can be completed")
+    func completeNeedsStart() throws {
+        let planned = Fixture.task("Write report", day: calendar.epochDay(for: now))
+        #expect(throws: DomainError.self) { try lifecycle.complete(planned, at: now) }
+        var backlog = planned
+        backlog.status = .backlog
+        #expect(throws: DomainError.self) { try lifecycle.complete(backlog, at: now) }
+
+        let running = try lifecycle.start(planned, at: now).task
+        let paused = try lifecycle.pause(running, at: now).task
+        #expect(try lifecycle.complete(paused, at: now).task.status == .completed)
+        #expect(try lifecycle.complete(running, at: now).task.status == .completed)
     }
 
     @Test("Pausing keeps the progress made so far")
@@ -124,14 +139,14 @@ struct LifecycleInvariantTests {
         }
     }
 
-    @Test("Rescheduling an Inbox task plans it through the state machine")
-    func rescheduleInboxRecordsTransition() throws {
+    @Test("Rescheduling an Backlog task plans it through the state machine")
+    func rescheduleBacklogRecordsTransition() throws {
         let tomorrow = calendar.epochDay(for: now).adding(days: 1)
-        let moved = try lifecycle.reschedule(Fixture.task("Idea", status: .inbox), to: tomorrow, at: now)
+        let moved = try lifecycle.reschedule(Fixture.task("Idea", status: .backlog), to: tomorrow, at: now)
         #expect(moved.task.status == .planned)
         #expect(moved.task.plannedDay == tomorrow)
         let statusChange = moved.events.first { $0.kind == .statusChanged }
-        #expect(statusChange?.fromStatus == .inbox)
+        #expect(statusChange?.fromStatus == .backlog)
         #expect(statusChange?.toStatus == .planned)
         #expect(moved.events.contains { $0.kind == .rescheduled })
     }
@@ -156,7 +171,7 @@ struct TodayPlanBucketTests {
         let today = calendar.epochDay(for: now)
         let builder = TodayPlanBuilder(settings: .default, calendar: calendar)
 
-        let unplanned = Fixture.task("Unplanned critical", priority: .critical, status: .inbox)
+        let unplanned = Fixture.task("Unplanned critical", priority: .critical, status: .backlog)
         let future = Fixture.task("Friday critical", priority: .critical, day: today.adding(days: 3))
         var recurring = Fixture.task("Critical recurring", priority: .critical, day: today)
         recurring.templateID = TemplateID()

@@ -7,9 +7,8 @@ struct TaskContextMenu: View {
     var task: WorkTask
 
     var body: some View {
+        ForEach(TaskCommand.actions(for: task), id: \.self) { item($0) }
         if task.status.isOpen {
-            item(.startOrPause(task))
-            item(.complete)
             Divider()
             Menu("Priority") {
                 ForEach(Priority.allCases.reversed(), id: \.self) { priority in
@@ -21,18 +20,20 @@ struct TaskContextMenu: View {
                 Button("Tomorrow") { app.send(.plan(on: app.today.adding(days: 1)), to: task.id) }
                 Button("Next week") { app.send(.plan(on: app.today.adding(days: 7)), to: task.id) }
                 Divider()
-                Button("Inbox") { app.send(.removeFromPlan, to: task.id) }
+                Button("Backlog") { app.send(.removeFromPlan, to: task.id) }
             }
             Divider()
             item(.cancel(reason: nil))
-        } else {
-            item(.reopen)
         }
         Divider()
-        Button(TaskCommand.delete.title, role: .destructive) { app.send(.delete, to: task.id) }
+        Button(role: .destructive) {
+            app.send(.moveToTrash, to: task.id)
+        } label: {
+            Label(TaskCommand.moveToTrash.title, systemImage: TaskCommand.moveToTrash.symbolName)
+        }
     }
 
     private func item(_ command: TaskCommand) -> some View {
-        Button(command.title) { app.send(command, to: task.id) }
+        Button(command.title(for: task)) { app.send(command, to: task.id) }
     }
 }
