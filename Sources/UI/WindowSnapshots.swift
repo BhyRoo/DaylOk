@@ -28,7 +28,7 @@ public enum WindowSnapshots {
         // cropped by the viewport the way scrolling would be in normal use.
         if let window = NSApp.windows.first(where: { !$0.isSheet && $0.contentView != nil }) {
             var frame = window.frame
-            frame.size.height = 1500
+            frame.size.height = 1160
             window.setFrame(frame, display: true)
         }
 

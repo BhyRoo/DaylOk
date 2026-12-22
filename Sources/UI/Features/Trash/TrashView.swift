@@ -36,8 +36,8 @@ struct TrashView: View {
 
     var body: some View {
         PageScaffold(
-            title: "Trash",
-            subtitle: String(localized: "Deleted tasks stay here for \(TrashPolicy.default.retentionDays) days, then are removed for good."),
+            title: "Backlog",
+            subtitle: String(localized: "Deleted tasks stay in the Trash for \(TrashPolicy.default.retentionDays) days, then are removed for good."),
             toolbar: {
                 Button(role: .destructive) {
                     isEmptyConfirmationShown = true
@@ -47,6 +47,7 @@ struct TrashView: View {
                 .disabled(model.tasks.isEmpty)
             }
         ) {
+            BacklogTabs()
             Card {
                 if model.tasks.isEmpty {
                     EmptyStateView(

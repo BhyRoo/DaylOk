@@ -12,17 +12,25 @@ Kynora lives in the Dock *and* the menu bar: closing the window leaves it runnin
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
-| Today Planning (modal) | Today + task inspector |
+| Today | Task details |
 |---|---|
-| ![Today Planning](docs/screenshots/today-planning.png) | ![Today](docs/screenshots/task-detail.png) |
+| ![Today](docs/screenshots/today.png) | ![Task details](docs/screenshots/task-detail.png) |
 
-| Upcoming calendar | Trash |
+| Today Planning: Today's plan | Today Planning: Today's Gantt |
 |---|---|
-| ![Upcoming](docs/screenshots/upcoming.png) | ![Trash](docs/screenshots/trash.png) |
+| ![Today Planning: Today's plan](docs/screenshots/today-planning.png) | ![Today Planning: Today's Gantt](docs/screenshots/today-planning-gantt.png) |
+
+| Upcoming calendar with the day panel | Quick Add |
+|---|---|
+| ![Upcoming calendar with the day panel](docs/screenshots/upcoming.png) | ![Quick Add](docs/screenshots/quick-add.png) |
+
+| Backlog | Trash (a tab in Backlog) |
+|---|---|
+| ![Backlog](docs/screenshots/backlog.png) | ![Trash (a tab in Backlog)](docs/screenshots/trash.png) |
 
 | Reports & Analytics | Daily Review |
 |---|---|
-| ![Reports](docs/screenshots/reports.png) | ![Daily Review](docs/screenshots/daily-review.png) |
+| ![Reports & Analytics](docs/screenshots/reports.png) | ![Daily Review](docs/screenshots/daily-review.png) |
 
 ---
 
@@ -38,7 +46,7 @@ Kynora lives in the Dock *and* the menu bar: closing the window leaves it runnin
 | **Story points & velocity** | Give a task a weight (1, 2, 3, 5, 8, 13…) in the task detail or while planning. Completed points per working day make up your velocity, and Today Planning warns when the day's planned points are well above it. |
 | **Execution tracking** | Start / pause / resume / complete with real work sessions. A task is always started before it can be completed: it shows only **Start** until then, **Pause or Resume + Complete** while it is being worked on, and only **Reopen** once it is closed (two tasks at once by default, adjustable in Settings → Workday; starting one more asks which one to stop), progress notes, delay reasons, and an append-only activity timeline per task. |
 | **Upcoming calendar** | A month calendar of planned work *and* your meetings. Connect your macOS calendars (iCloud, Google, Exchange…) to see events and unanswered invitations next to tasks — events are drawn with their calendar's colour bar, tasks as chips with a checkbox. Clashes on a day are flagged, and any event can be added as a task with one click so it counts in your plan. Click a day to list it in a panel on the right; click a task there to open its details in the same panel, without covering the calendar. Backlog deadlines show on the day they are due, and finished work folds into "N done". Kynora only reads your calendars. |
-| **Trash** | Deleting moves a task to the Trash with an *Undo* banner — status, plan, notes and history intact. Restore it, delete it permanently, or empty the Trash; anything older than 30 days is removed automatically. |
+| **Trash** | A tab inside Backlog (*Backlog | Trash*, with counts) rather than its own sidebar item. Deleting moves a task to the Trash with an *Undo* banner — status, plan, notes and history intact. Restore it, delete it permanently, or empty the Trash; anything older than 30 days is removed automatically. |
 | **Attachments** | Attach files or grab a screenshot straight into a task's detail panel — no separate app, no manual filing. |
 | **Reminders** | macOS notifications for task starts, deadlines (lead time scaled by priority), overdue work, plus morning-planning and end-of-day nudges. |
 | **Daily review** | What finished, what slipped and why, planned vs actual time, and one click to carry the rest into tomorrow with its history intact. |
@@ -97,7 +105,7 @@ swift run Kynora          # runs unbundled: no icon, no notifications
 | Quick Add | ⌘N |
 | Dashboard / Backlog / Today | ⌘1 / ⌘2 / ⌘3 |
 | Upcoming / Recurring / Reports | ⌘4 / ⌘5 / ⌘6 |
-| Trash | ⌘7 |
+| Trash (the Backlog page's Trash tab) | ⌘7 |
 | Daily Review | ⇧⌘R |
 | Export report | ⌘E |
 | Settings | ⌘, |

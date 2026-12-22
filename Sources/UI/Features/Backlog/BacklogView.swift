@@ -71,6 +71,7 @@ struct BacklogView: View {
                     .buttonStyle(.borderedProminent)
             }
         ) {
+            BacklogTabs()
             FilterBar(model: model)
 
             Card {

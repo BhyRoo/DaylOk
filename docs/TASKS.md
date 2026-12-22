@@ -253,3 +253,6 @@ Status: `[ ]` belum · `[~]` sebagian (lihat **Sisa**) · `[x]` selesai
 - Satu aturan tombol untuk semua tampilan (`TaskCommand.actions(for:)`): belum mulai → **Start**; berjalan → **Pause + Complete**; dijeda → **Resume + Complete**; selesai/batal → **Reopen** saja. Start dan Complete tidak pernah muncul bersamaan.
 - Checkbox di daftar (`CompletionToggle`): lingkaran putus-putus tidak aktif sebelum di-start; bisa diklik untuk complete setelah di-start; reopen setelah selesai. Panel hari Upcoming mendapat tombol Start/Pause.
 - Toolbar Today otomatis menjadi ikon saja saat ruang sempit (panel detail terbuka).
+
+### [x] T49. Trash dipindah menjadi tab di Backlog
+- Item Trash dihapus dari sidebar; halaman Backlog punya tab **Backlog (n) | Trash (n)**. ⌘7 tetap membuka tab Trash, dan sidebar menyorot Backlog saat tab Trash aktif.

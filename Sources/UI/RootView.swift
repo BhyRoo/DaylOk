@@ -18,6 +18,7 @@ public struct RootView: View {
                 .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
         } detail: {
             detail
+                .environment(sidebarCounts)
                 .frame(minWidth: 620, minHeight: 520)
                 .overlay(alignment: .bottom) {
                     if let trashed = app.recentlyTrashed {
@@ -146,7 +147,11 @@ struct SidebarView: View {
     var body: some View {
         @Bindable var app = app
 
-        List(selection: $app.destination) {
+        // Trash lives as a tab inside Backlog, so it highlights Backlog.
+        List(selection: Binding(
+            get: { app.destination == .trash ? .backlog : app.destination },
+            set: { app.destination = $0 }
+        )) {
             Section {
                 ForEach([Destination.dashboard, .today]) { row($0) }
             }
@@ -155,9 +160,6 @@ struct SidebarView: View {
             }
             Section("Insight") {
                 ForEach([Destination.reports]) { row($0) }
-            }
-            Section {
-                row(.trash)
             }
         }
         .listStyle(.sidebar)
