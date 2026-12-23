@@ -114,7 +114,7 @@ struct DailyReviewView: View {
                 title: "Planned time",
                 value: formatMinutes(review.workload.plannedMinutes),
                 caption: "Capacity \(formatMinutes(review.workload.capacityMinutes))",
-                tint: .accentColor,
+                tint: Theme.accent,
                 systemImage: "calendar"
             )
             MetricTile(

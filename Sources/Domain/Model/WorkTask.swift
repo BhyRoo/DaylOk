@@ -45,6 +45,7 @@ public struct WorkTask: Identifiable, Hashable, Codable, Sendable {
     /// Weight of the task in story points (1, 2, 3, 5, 8, 13…). Completed
     /// points per day make up the user's velocity.
     public var points: Int?
+    public var projectID: ProjectID?
 
     public init(
         id: TaskID = TaskID(),
@@ -71,7 +72,8 @@ public struct WorkTask: Identifiable, Hashable, Codable, Sendable {
         cancelledAt: Date? = nil,
         deletedAt: Date? = nil,
         calendarEventID: String? = nil,
-        points: Int? = nil
+        points: Int? = nil,
+        projectID: ProjectID? = nil
     ) {
         self.id = id
         self.title = title
@@ -98,6 +100,7 @@ public struct WorkTask: Identifiable, Hashable, Codable, Sendable {
         self.deletedAt = deletedAt
         self.calendarEventID = calendarEventID
         self.points = points
+        self.projectID = projectID
     }
 }
 

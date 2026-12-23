@@ -345,7 +345,7 @@ struct TodayPlanningSheet: View {
                 .font(.callout.weight(.medium))
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
         }
 
         if let workload = model.workload {
@@ -636,7 +636,7 @@ private struct PlannedRow: View {
         .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(isFocused ? Color.accentColor : Theme.hairline, lineWidth: isFocused ? 2 : 1)
+                .strokeBorder(isFocused ? Theme.accent : Theme.hairline, lineWidth: isFocused ? 2 : 1)
         )
     }
 

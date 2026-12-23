@@ -12,6 +12,7 @@ public struct RootView: View {
 
     public var body: some View {
         @Bindable var app = app
+        @Bindable var router = app.router
 
         NavigationSplitView {
             SidebarView(counts: sidebarCounts)
@@ -21,41 +22,52 @@ public struct RootView: View {
                 .environment(sidebarCounts)
                 .frame(minWidth: 620, minHeight: 520)
                 .overlay(alignment: .bottom) {
-                    if let trashed = app.recentlyTrashed {
-                        TrashUndoBanner(task: trashed)
+                    if !app.recentlyTrashed.isEmpty {
+                        TrashUndoBanner(tasks: app.recentlyTrashed)
                             .padding(.bottom, 18)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .animation(.snappy, value: app.recentlyTrashed?.id)
+                .animation(.snappy, value: app.recentlyTrashed.map(\.id))
         }
-        .background(WindowAccessor { window in app.mainWindow = window })
+        .background(WindowAccessor { window in
+            app.mainWindow = window
+            if let window { BellAccessory.install(in: window, app: app) }
+        })
         .environment(app)
-        .task {
-            await app.bootstrap()
-        }
+        .tint(Theme.accent)
         .task(id: app.dataVersion) {
             await sidebarCounts.reload(app)
         }
-        .task {
-            // Drives the running-timer display; idles while nothing runs.
-            await app.clock.run()
+        .toolbar(removing: .title)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Text("Kynora").font(.headline).padding(.horizontal, 6)
+            }
         }
-        .task(id: app.dataVersion) {
-            // Re-derive overdue state in the background after every change.
-            _ = await app.environment.overdueMonitor.check()
+        .sheet(isPresented: $router.isSearchPresented) {
+            SearchPalette().environment(app).tint(Theme.accent)
+        }
+        .sheet(isPresented: $router.isWeeklyReviewPresented) {
+            WeeklyReviewView().environment(app).tint(Theme.accent).frame(width: 860, height: 640)
+        }
+        .sheet(isPresented: $router.isSetupOfferPresented) {
+            SetupOfferView().environment(app)
         }
         .sheet(isPresented: $app.isQuickAddPresented) {
             QuickAddView()
                 .environment(app)
+                .tint(Theme.accent)
         }
         .sheet(item: $app.planningRequest) { request in
             TodayPlanningSheet(request: request)
                 .environment(app)
+                .tint(Theme.accent)
         }
         .sheet(isPresented: $app.isReviewPresented) {
             DailyReviewView(day: app.today)
                 .environment(app)
+                .tint(Theme.accent)
                 .frame(minWidth: 720, minHeight: 560)
         }
         .alert(
@@ -101,6 +113,8 @@ public struct RootView: View {
         case .recurring: RecurringView()
         case .reports: ReportsView()
         case .trash: TrashView()
+        case .habits: HabitsView()
+        case .projects: ProjectsView()
         }
     }
 }
@@ -110,6 +124,15 @@ public struct RootView: View {
 @Observable
 final class SidebarCounts {
     private(set) var snapshot = SidebarCountsSnapshot()
+
+    func count(for scope: TaskListScope) -> Int {
+        switch scope {
+        case .backlog: snapshot.backlog
+        case .scheduled: snapshot.scheduled
+        case .done: snapshot.done
+        case .all: snapshot.all
+        }
+    }
 
     var backlog: Int { snapshot.backlog }
     var today: Int { snapshot.today }
@@ -155,14 +178,21 @@ struct SidebarView: View {
             Section {
                 ForEach([Destination.dashboard, .today]) { row($0) }
             }
-            Section("Work") {
-                ForEach([Destination.backlog, .upcoming, .recurring]) { row($0) }
+            Section {
+                ForEach([Destination.backlog, .projects, .upcoming, .recurring]) { row($0) }
+            } header: {
+                sectionHeader("Work")
             }
-            Section("Insight") {
-                ForEach([Destination.reports]) { row($0) }
+            Section {
+                ForEach([Destination.habits, .reports]) { row($0) }
+            } header: {
+                sectionHeader("Grow")
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .top) {
+            KynoraMark().frame(height: 34).frame(maxWidth: .infinity).padding(.top, 16).padding(.bottom, 20)
+        }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
                 if counts.overdue > 0 {
@@ -187,6 +217,10 @@ struct SidebarView: View {
             }
             .padding(10)
         }
+    }
+
+    private func sectionHeader(_ title: LocalizedStringKey) -> some View {
+        Text(title).padding(.top, 14).padding(.bottom, 4)
     }
 
     private func row(_ destination: Destination) -> some View {
@@ -248,22 +282,22 @@ struct PageScaffold<Content: View, Toolbar: View>: View {
 /// "Moved to Trash — Undo", shown for a few seconds after a delete.
 struct TrashUndoBanner: View {
     @Environment(AppModel.self) private var app
-    var task: WorkTask
+    var tasks: [WorkTask]
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "trash")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Text("Moved “\(task.title)” to Trash")
+            Text(tasks.count == 1 ? "Moved “\(tasks[0].title)” to Trash" : "Moved \(formatTaskCount(tasks.count)) to Trash")
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Button("Undo") { app.send(.restoreFromTrash, to: task.id) }
+            Button("Undo") { Task { await app.run(.restoreFromTrash, on: Set(tasks.map(\.id))) } }
                 .buttonStyle(.borderless)
                 .fontWeight(.semibold)
                 .keyboardShortcut("z", modifiers: .command)
             Button {
-                app.recentlyTrashed = nil
+                app.recentlyTrashed = []
             } label: {
                 Image(systemName: "xmark")
             }
@@ -278,9 +312,9 @@ struct TrashUndoBanner: View {
         .overlay(Capsule().strokeBorder(Theme.hairline))
         .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
         .frame(maxWidth: 520)
-        .task(id: task.id) {
+        .task(id: tasks.map(\.id)) {
             try? await Task.sleep(for: .seconds(6))
-            if !Task.isCancelled, app.recentlyTrashed?.id == task.id { app.recentlyTrashed = nil }
+            if !Task.isCancelled, app.recentlyTrashed.map(\.id) == tasks.map(\.id) { app.recentlyTrashed = [] }
         }
     }
 }

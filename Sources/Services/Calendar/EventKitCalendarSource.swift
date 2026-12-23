@@ -54,7 +54,7 @@ public actor EventKitCalendarSource: CalendarEventSource {
     }
 
     public nonisolated func changes() -> AsyncStream<Void> {
-        AsyncStream { continuation in
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let observer = NotificationCenter.default.addObserver(
                 forName: .EKEventStoreChanged, object: nil, queue: nil
             ) { _ in continuation.yield() }
@@ -79,6 +79,7 @@ public actor EventKitCalendarSource: CalendarEventSource {
     private static func map(_ event: EKEvent) -> CalendarEvent {
         CalendarEvent(
             id: occurrenceID(event),
+            seriesID: event.calendarItemExternalIdentifier ?? event.calendarItemIdentifier,
             calendarID: event.calendar?.calendarIdentifier ?? "",
             calendarTitle: event.calendar?.title ?? "",
             calendarColorHex: event.calendar.map { hex($0.cgColor) } ?? "#0A84FF",

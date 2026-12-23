@@ -12,7 +12,7 @@ import UI
 @main
 struct KynoraApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @ViewState private var launch = LaunchModel()
+    @ViewState private var launch = LaunchModel.shared
 
     var body: some Scene {
         // A single `Window` (not `WindowGroup`): Kynora is a one-window app,
@@ -32,7 +32,7 @@ struct KynoraApp: App {
         // Settings → General, which controls both of these.
         MenuBarExtra(
             "Kynora",
-            systemImage: (launch.app?.hasRunningSession ?? false) ? "timer" : "checklist",
+            systemImage: menuBarSymbol,
             isInserted: menuBarInsertedBinding
         ) {
             if let app = launch.app {
@@ -52,15 +52,22 @@ struct KynoraApp: App {
         }
     }
 
+    private var menuBarSymbol: String {
+        guard let app = launch.app else { return "checklist" }
+        if app.screenshotState == .recording { return "record.circle" }
+        return app.hasRunningSession ? "timer" : "checklist"
+    }
+
     private var menuBarInsertedBinding: Binding<Bool> {
         Binding(
-            get: { launch.app?.settings.showsMenuBarExtra ?? true },
+            // Screenshots are never taken without a sign in the menu bar.
+            get: { launch.app.map { $0.settings.showsMenuBarExtra || $0.settings.screenshots.isEnabled } ?? true },
             set: { newValue in
                 // SwiftUI calls this setter while it re-evaluates the scene, often
                 // with the value it already has. Saving anyway bumped dataVersion,
                 // which re-evaluated the scene again — hundreds of settings saves
                 // and full UI reloads in a row at launch. Only save a real change.
-                guard let app = launch.app, app.settings.showsMenuBarExtra != newValue else { return }
+                guard let app = launch.app, !app.settings.screenshots.isEnabled, app.settings.showsMenuBarExtra != newValue else { return }
                 let updatedSettings: AppSettings = {
                     var copy = app.settings
                     copy.showsMenuBarExtra = newValue
@@ -80,11 +87,57 @@ struct KynoraApp: App {
 /// quitting like an ordinary single-window app. Toggled live from
 /// Settings → General → "Keep running when the window is closed"; `LaunchView`
 /// pushes the current setting into this property whenever it changes.
+///
+/// Also starts the app: the database, reminders and backups must run even when
+/// macOS opens Kynora at login and no window is ever shown.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var keepsRunningWhenWindowClosed = true
+    /// Opened at login into the menu bar only; ends when a window is shown.
+    private var isHiddenStart = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NotificationResponder.shared.install()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowBecameKey), name: NSWindow.didBecomeKeyNotification, object: nil
+        )
+    }
+
+    @objc private func windowBecameKey(_ notification: Notification) { mainWindowShown() }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if Self.wasOpenedAtLogin, SessionHistory().startsHiddenAtLogin, WindowSnapshots.requestedDirectory == nil {
+            isHiddenStart = true
+            // SwiftUI has created the window by now or does so in this pass.
+            closeMainWindow()
+            DispatchQueue.main.async { self.closeMainWindow() }
+        }
+        Task { await LaunchModel.shared.start() }
+    }
+
+    private func closeMainWindow() {
+        for window in NSApp.windows where window.identifier?.rawValue.hasPrefix("main") == true { window.close() }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !keepsRunningWhenWindowClosed
+        !keepsRunningWhenWindowClosed && !isHiddenStart
+    }
+
+    /// Once the window is really on screen, closing it follows the user's
+    /// setting again, and the one-time offer has somewhere to appear.
+    func mainWindowShown() {
+        guard let app = LaunchModel.shared.app, app.hasVisibleMainWindow else { return }
+        isHiddenStart = false
+        app.offerSetupIfNeeded()
+    }
+
+    /// macOS marks the open event of a login item.
+    private static var wasOpenedAtLogin: Bool {
+        if ProcessInfo.processInfo.environment["KYNORA_SIMULATE_LOGIN"] != nil { return true }
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == kAEOpenApplication
+        else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 }
 
@@ -92,13 +145,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 @Observable
 final class LaunchModel {
+    static let shared = LaunchModel()
+
     private let logger = Logger(subsystem: "com.kynora.app", category: "launch")
+    @ObservationIgnored private var isStarting = false
+    /// SwiftUI's `openWindow`, handed over by the menu commands, which exist
+    /// even when no window does.
+    @ObservationIgnored var openWindow: (() -> Void)?
 
     var app: AppModel?
     var failure: String?
 
     func start() async {
-        guard app == nil, failure == nil else { return }
+        guard app == nil, failure == nil, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
         do {
             // Diagnostic: proves the real UserNotifications stack works inside
             // this signed bundle (permission state, scheduling, read-back).
@@ -115,6 +176,11 @@ final class LaunchModel {
                 let clock = SystemTimeSource()
                 var settings = AppSettings.default
                 settings.calendarSyncEnabled = true
+                settings.screenshots.isEnabled = true
+                settings.screenshots.onlyWorkingHours = false
+                settings.cloudBackup.isEnabled = true
+                settings.cloudBackup.parts = [.plans, .notes, .settings]
+                if ProcessInfo.processInfo.environment["KYNORA_SNAPSHOT_LIGHT"] != nil { settings.appearance = .light }
                 let environment = try await AppEnvironment.inMemory(
                     timeSource: clock,
                     settings: settings,
@@ -125,8 +191,10 @@ final class LaunchModel {
                 if ProcessInfo.processInfo.environment["KYNORA_SNAPSHOT_EMPTY"] == nil {
                     try await DemoData().seed(into: environment)
                 }
-                let model = AppModel(environment: environment)
+                let model = AppModel(environment: environment, history: nil)
                 app = model
+                await environment.screenshots.runIfDue()
+                await model.bootstrap()
                 Task { await WindowSnapshots.run(app: model, directory: directory) }
                 return
             }
@@ -135,7 +203,14 @@ final class LaunchModel {
             // the Kynora folder before anything opens a database.
             LegacyDataMigration.migrateIfNeeded()
             let environment = try await AppEnvironment.live()
-            app = AppModel(environment: environment)
+            let model = AppModel(environment: environment)
+            model.windowActivator.openWindow = { [weak self] in self?.openWindow?() }
+            app = model
+            await model.bootstrap()
+            model.startBackgroundWork()
+            NotificationResponder.shared.onResponse = { response in
+                Task { await model.handle(response) }
+            }
             logger.info("Kynora ready")
         } catch {
             failure = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -152,6 +227,7 @@ struct LaunchView: View {
         Group {
             if let app = model.app {
                 RootView(app: app)
+                    .task { appDelegate.mainWindowShown() }
             } else if let failure = model.failure {
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle")
@@ -178,7 +254,6 @@ struct LaunchView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task { await model.start() }
         // Keeps the app-delegate's quit-on-close behaviour in sync with the
         // user's setting every time settings load or change.
         .task(id: model.app?.dataVersion) {
@@ -190,8 +265,10 @@ struct LaunchView: View {
 /// Native menu bar commands. Every important action has a keyboard path.
 struct KynoraCommands: Commands {
     @Bindable var model: LaunchModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        let _ = model.openWindow = { openWindow(id: "main") }
         CommandGroup(replacing: .newItem) {
             Button("Quick Add Task…") { model.app?.openQuickAdd() }
                 .keyboardShortcut("n", modifiers: .command)
@@ -201,8 +278,19 @@ struct KynoraCommands: Commands {
         CommandGroup(after: .newItem) {
             Button("Daily Review…") { model.app?.isReviewPresented = true }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
+            Button("Weekly Review…") { model.app?.router.isWeeklyReviewPresented = true }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
             Button("Export Report…") { model.app?.destination = .reports }
                 .keyboardShortcut("e", modifiers: .command)
+        }
+
+        CommandGroup(after: .textEditing) {
+            Button("Search Tasks and Notes…") {
+                guard let app = model.app else { return }
+                app.windowActivator.show()
+                app.router.isSearchPresented = true
+            }
+            .keyboardShortcut("k", modifiers: .command)
         }
 
         CommandMenu("Go") {

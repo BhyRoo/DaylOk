@@ -63,6 +63,7 @@ public struct ReportData: Sendable {
     public let categories: [CategoryID: TaskCategory]
     public let plans: [EpochDay: DailyPlan]
     public let statistics: RangeStatistics
+    public let captures: [ReportCapture]
 
     public init(
         range: ClosedRange<Int>,
@@ -76,7 +77,8 @@ public struct ReportData: Sendable {
         notes: [Note],
         categories: [CategoryID: TaskCategory],
         plans: [EpochDay: DailyPlan],
-        statistics: RangeStatistics
+        statistics: RangeStatistics,
+        captures: [ReportCapture] = []
     ) {
         self.range = range
         self.rangeTitle = rangeTitle
@@ -90,6 +92,7 @@ public struct ReportData: Sendable {
         self.categories = categories
         self.plans = plans
         self.statistics = statistics
+        self.captures = captures
     }
 
     public func actualMinutes(for task: WorkTask) -> Int {

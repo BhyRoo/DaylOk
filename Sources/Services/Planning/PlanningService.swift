@@ -171,6 +171,7 @@ public struct PlanningService: Sendable {
         task.estimatedMinutes = minutes
         task.updatedAt = timeSource.now
         try await writer.commit(tasks: [task])
+        await reminders.reschedule(for: task)
     }
 
     /// Commits the day. Confirmation is recorded, never inferred.
@@ -194,7 +195,7 @@ public struct PlanningService: Sendable {
             )
         }
         try await writer.commit(changes)
-        for task in changes.tasks { await reminders.reschedule(for: task) }
+        await reminders.planChanged(on: day)
         logger.info("Plan confirmed for day \(day.value)")
         return plan
     }
@@ -217,6 +218,7 @@ public struct PlanningService: Sendable {
             ?? DailyPlan(day: day, capacityMinutes: settings.current.dailyCapacityMinutes)
         plan.setWorkingHours(hours, settings: settings.current)
         try await writer.commit(plans: [plan])
+        await reminders.planChanged(on: day)
         return plan
     }
 

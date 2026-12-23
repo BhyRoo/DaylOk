@@ -10,8 +10,8 @@ cd "$(dirname "$0")/.."
 CONFIG="${1:-release}"
 APP_NAME="Kynora"
 BUNDLE_ID="com.kynora.app"
-VERSION="1.1.0"
-BUILD="7"
+VERSION="1.3.2"
+BUILD="13"
 DEST="build/${APP_NAME}.app"
 
 echo "▸ Building (${CONFIG})…"
@@ -40,11 +40,14 @@ cat > "${DEST}/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSSupportsAutomaticTermination</key><true/>
+    <key>NSSupportsAutomaticTermination</key><false/>
     <key>NSHumanReadableCopyright</key><string>Kynora — Track Your Day. Grow Every Day.</string>
     <key>NSUserNotificationAlertStyle</key><string>alert</string>
     <key>NSCalendarsFullAccessUsageDescription</key><string>Kynora shows your meetings and invitations next to your tasks, so you can spot clashes and add events to your plan. It only reads your calendars.</string>
     <key>NSCalendarsUsageDescription</key><string>Kynora shows your meetings and invitations next to your tasks, so you can spot clashes and add events to your plan. It only reads your calendars.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Kynora takes a screenshot every few minutes while a task is running, only if you turn that on.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Kynora hands your progress summary to Mail, only if you turn that on.</string>
+    <key>NSFileProviderDomainUsageDescription</key><string>Kynora puts a copy of your backup in the cloud folder you choose.</string>
     <key>LSUIElement</key><false/>
 </dict>
 </plist>

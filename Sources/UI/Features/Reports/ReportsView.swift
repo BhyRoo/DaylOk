@@ -24,6 +24,7 @@ final class ReportsModel {
     var customStart = Date()
     var customEnd = Date()
     var statistics: RangeStatistics?
+    var insights: WorkInsights?
     var isLoading = true
     var isExporting = false
     var lastExportURL: URL?
@@ -66,8 +67,10 @@ final class ReportsModel {
         do {
             if !isLoading { try await Task.sleep(for: debounce) }
             let fresh = try await app.environment.analytics.statistics(range: range(app))
+            let insights = try await app.environment.insights.insights(range: range(app))
             try Task.checkCancellation()
             statistics = fresh
+            self.insights = insights
         } catch is CancellationError {
             return
         } catch {
@@ -99,6 +102,8 @@ struct ReportsView: View {
                     .labelsHidden()
                     .frame(width: 150)
 
+                    Button("Weekly Review…", systemImage: "calendar.badge.checkmark") { app.router.isWeeklyReviewPresented = true }
+                        .fixedSize()
                     Menu {
                         Button("Daily report") { export(.day(app.today)) }
                         Button("Weekly report") { export(.week(containing: app.today)) }
@@ -135,7 +140,9 @@ struct ReportsView: View {
                     categoryChart(statistics)
                     priorityChart(statistics)
                 }
+                if let insights = model.insights { InsightsCard(insights: insights) }
                 breakdownTable(statistics)
+                ReportScreenshotsCard(range: statistics.range)
             } else if model.isLoading {
                 ProgressView().frame(maxWidth: .infinity).padding(40)
             }
@@ -181,7 +188,7 @@ struct ReportsView: View {
                 title: "Estimated",
                 value: formatMinutes(statistics.estimatedMinutes),
                 caption: "Planned effort",
-                tint: .accentColor,
+                tint: Theme.accent,
                 systemImage: "calendar"
             )
             MetricTile(
@@ -203,7 +210,7 @@ struct ReportsView: View {
                     x: .value("Day", app.calendar.date(from: day.day), unit: .day),
                     y: .value("Completed", day.completedCount)
                 )
-                .foregroundStyle(Color.accentColor.gradient)
+                .foregroundStyle(Theme.accent.gradient)
                 .cornerRadius(2)
             }
             .chartYAxis { AxisMarks(position: .leading) }
@@ -219,7 +226,7 @@ struct ReportsView: View {
                     y: .value("Minutes", day.estimatedMinutes),
                     series: .value("Series", "Estimated")
                 )
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Theme.accent)
                 LineMark(
                     x: .value("Day", app.calendar.date(from: day.day), unit: .day),
                     y: .value("Minutes", day.actualMinutes),
@@ -228,7 +235,7 @@ struct ReportsView: View {
                 .foregroundStyle(Theme.success)
             }
             .chartForegroundStyleScale([
-                "Estimated": Color.accentColor,
+                "Estimated": Theme.accent,
                 "Actual": Theme.success,
             ])
             .chartYAxis { AxisMarks(position: .leading) }

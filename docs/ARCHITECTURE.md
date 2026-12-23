@@ -24,6 +24,11 @@
 | Menu-bar presence | `MenuBarExtra(isInserted:)` + a single `Window` scene (not `WindowGroup`) | `isInserted` binds straight to a settings flag, so the status item follows the user's preference without extra state plumbing. `Window` guarantees exactly one main window, so `openWindow(id:)` from the status item always brings the existing one forward instead of risking a duplicate. |
 | Quit-on-close | Explicit `NSApplicationDelegate.applicationShouldTerminateAfterLastWindowClosed`, not the platform default | The default differs by app shape and is easy to get backwards; implementing it explicitly, driven by a settings flag, makes "stay running in the menu bar" a deliberate, testable choice rather than an accident of AppKit defaults. |
 | Launch at login | `ServiceManagement.SMAppService.mainApp`, read fresh from the system rather than cached in `AppSettings` | The OS — not our database — is the source of truth for whether login-item registration is actually in effect (the user can revoke it in System Settings without Kynora knowing); storing a parallel boolean invites the two to disagree. |
+| Cloud backup | Finished backups are copied into a folder that an installed cloud app syncs; no sign-in, no network code | No tokens to store and no app registration, and any provider with a folder works. The live database is never put there, because syncing an open SQLite file can corrupt it. Trade-off: Kynora knows the file reached the folder, not that it was uploaded. |
+| Backup encryption | Optional password; PBKDF2 + AES-GCM (CryptoKit/CommonCrypto), password in the Keychain | Nobody else can read the copy, the cloud provider included. Trade-off: a forgotten password cannot be recovered. |
+| Screenshots | ScreenCaptureKit, HEIC files plus a row per capture; off by default and always visible | Files keep the database small. The row outlives its image, so a report shows that one was deleted. |
+| Progress email | The Mail app through AppleScript | Uses accounts already set up, so Kynora holds no mail password and opens no connection. Trade-off: needs Mail and macOS's Automation permission. |
+| Global shortcut | Carbon `RegisterEventHotKey` | Needs no Accessibility permission and never sees other keystrokes. |
 | Sample data | A fully separate `example.sqlite` file, chosen by a marker file read before any database opens (`DatabaseMode`), not rows mixed into the real database | An earlier version seeded demo rows directly into the user's own database and tracked them for later removal. That works, but any bug in the tracking leaves demo rows stranded in real data forever — which is exactly what happened once, by hand, before this existed. A separate file makes that class of bug structurally impossible: nothing ever reads or writes the real database while viewing examples. Trade-off: switching takes a relaunch. |
 
 Module names dropped their old `Daylog` prefix (`DaylogDomain` → `Domain`, `DaylogPersistence` → `Persistence`, `DaylogServices` → `Services`, `DaylogUI` → `UI`): the folder already says which app it belongs to, and the short names read better in imports.
@@ -43,7 +48,7 @@ Dependency rule: arrows point **inward only**. `Domain` imports nothing but `Fou
 Business logic never imports SwiftUI; views never touch SQL.
 
 ### Domain
-Entities (`WorkTask`, `TaskCategory`, `WorkSession`, `TaskEvent`, `Note`, `DailyPlan`, `RecurrenceTemplate`, `Reminder`, `TaskAttachment`, `AppSettings`), value objects (`Priority`, `TaskStatus`, `RecurrenceRule`, `EpochDay`, typed `Identifier<…>` IDs), repository **protocols** plus `PersistenceWriting`/`ChangeSet`, and the engines:
+Entities (`WorkTask`, `TaskCategory`, `WorkSession`, `TaskEvent`, `Note`, `DailyPlan`, `RecurrenceTemplate`, `Reminder`, `TaskAttachment`, `ChecklistItem`, `Habit`, `Project`, `ScreenCapture`, `AppSettings`), value objects (`Priority`, `TaskStatus`, `RecurrenceRule`, `EpochDay`, typed `Identifier<…>` IDs), repository **protocols** plus `PersistenceWriting`/`ChangeSet`, and the engines:
 
 - `TaskLifecycle` (+ `TaskLifecycle+Planning`) — the task state machine: transition, reschedule, unplan.
 - `TrashPolicy` — how long deleted tasks stay in the Trash (30 days).
@@ -58,7 +63,13 @@ Entities (`WorkTask`, `TaskCategory`, `WorkSession`, `TaskEvent`, `Note`, `Daily
 - `ScheduleGapFinder` — free time between a day's busy intervals; powers the start-time suggestions and *Fit all into free time*.
 - `RecommendationEngine` — historical pattern mining → recurrence suggestions.
 - `TaskScheduler` — priority ordering + overdue/delay classification.
-- `ReminderPolicy` — which reminders a task earns; per-priority values live on `Priority`.
+- `ReminderPolicy` — which reminders a task earns and when; minutes come from `AppSettings`.
+- `AttentionBuilder` — the bell's entries, derived from the same moments as `ReminderPolicy`; nothing but snoozes is stored.
+- `BackupSchedule` — when an automatic backup is due and which old copies may go.
+- `ScreenshotPolicy` / `ProgressDigest` — when a screenshot may be taken, which go first, when a summary is due and what it says.
+- `CalendarDiffer` / `MeetingLink` — what changed in the calendars since the last look; the video-call link of a meeting (known services only).
+- `HabitCalculator` — streaks and completion of habits.
+- `DayLoad` / `ActualEstimate` / `WorkInsights` / `WeeklyReview` — how full a day is, what similar work really took, patterns, and the week behind and ahead.
 - `ProductivityAnalyzer` — daily/weekly/monthly statistics.
 - `TaskSuggestionEngine` — infers category/priority/duration for Quick Add (whole-word keyword matching).
 - `NaturalInputParser` — a list of `TokenRecognizer`s that read "tomorrow at 3pm", "!high", "~30m", "#category", "by friday", "every weekday" out of the title.
@@ -70,7 +81,7 @@ All engines are `struct`s that take `calendar` + `now` (or a `TimeSource`) — d
 `DatabaseStack` wires the stores and the `PersistenceWriting` implementation. `BackupService`: backup = `VACUUM INTO` snapshot; restore = validate a copy (`integrity_check`, schema version) and only then copy it into the live connection with `sqlite3_backup` (`AppEnvironment.restoreBackup` then reloads settings, reminders and recurring occurrences, so no relaunch is needed); JSON archive (version 2) export/import in one transaction. `LegacyDataMigration` moves data from the app's previous name (`DaylOk/daylok.sqlite`) on first launch.
 
 ### Services
-Use cases: `CalendarService` (calendar access, visible events, `agendas(in:)` per day), `TaskService` (capture, `addCalendarEvent`, `edit(TaskPatch)`, start/pause/complete with the running-task limit, notes, attachments), `PlanningService`, `RecurringService`, `CategoryService`, plus the read-only `TaskQueries` the UI uses. Infrastructure: `NotificationService` (UserNotifications, permission-tolerant; `RecordingNotificationService` for tests), `ReminderScheduler`, `OverdueMonitor`, `ExportService` + `ReportWorkbookBuilder` (report model → XLSXKit workbook, fixed `en_US_POSIX`/Gregorian formatting so the same data gives the same bytes), `AnalyticsService`, `AttachmentService` (files behind `TaskAttachment` rows), `ScreenshotCaptureService` (`/usr/sbin/screencapture -i`), `EventKitCalendarSource` / `StaticCalendarSource`, `LoginItemService`, `DatabaseMode`, `DemoData`. `AppEnvironment` is the DI container: it builds every service once (`.live()` / `.inMemory()`); the repositories themselves (`stack`) are `internal`, so the UI cannot reach them. Services depend on protocols (`NotificationDelivering`, `ReminderPlanning`, `AttachmentStoring`, `OverdueNotifying`).
+Use cases: `ChecklistService`, `HabitService`, `ProjectService`, `InsightService`, `SearchService` (⌘K), `CalendarService` (calendar access, visible events, `agendas(in:)` per day), `TaskService` (capture, `addCalendarEvent`, `edit(TaskPatch)`, start/pause/complete with the running-task limit, notes, attachments), `PlanningService`, `RecurringService`, `CategoryService`, plus the read-only `TaskQueries` the UI uses. Infrastructure: `NotificationService` (UserNotifications, permission-tolerant; `RecordingNotificationService` for tests), `ReminderScheduler`, `NotificationResponder` (clicks and buttons), `AttentionService`, `OverdueMonitor`, `AutoBackupService` (`.kynorabackup` folders), `CloudBackupService` and `BackupCipher` (the extra copy, §3.1), `ScreenshotService` (§3.2), `CalendarInbox` (new, moved and cancelled events for the bell), `ExportService` + `ReportWorkbookBuilder` (report model → XLSXKit workbook, fixed `en_US_POSIX`/Gregorian formatting so the same data gives the same bytes), `AnalyticsService`, `AttachmentService` (files behind `TaskAttachment` rows), `ScreenshotCaptureService` (`/usr/sbin/screencapture -i`), `EventKitCalendarSource` / `StaticCalendarSource`, `LoginItemService`, `DatabaseMode`, `DemoData`. `AppEnvironment` is the DI container: it builds every service once (`.live()` / `.inMemory()`); the repositories themselves (`stack`) are `internal`, so the UI cannot reach them. Services depend on protocols (`NotificationDelivering`, `ReminderPlanning`, `AttachmentStoring`, `OverdueNotifying`).
 
 ### UI
 One folder per feature. A single `@MainActor @Observable` `AppModel` is shared by the main window and the menu bar; it is composed of `Router` (destination, selection, sheets), `ErrorPresenter`, `RunningClock` and `MainWindowActivator`. Mutations go through `app.perform { … }` (logs, shows errors, bumps `dataVersion`); task actions use `TaskCommand` + `app.run(_:on:)`; screens reload with `.task(id:)`. Feature screens with real state have small `@Observable` models that read through `environment.queries` and the services. Shared components: `TaskList`, `TaskRow`, `TaskContextMenu`, `Card`, `GanttChartView`, `WorkloadMeter`; colours come from `Theme`.
@@ -148,6 +159,28 @@ ALTER TABLE tasks ADD COLUMN points INTEGER;
 ALTER TABLE daily_plans ADD COLUMN workday_start INTEGER;
 ALTER TABLE daily_plans ADD COLUMN workday_end INTEGER;
 ALTER TABLE daily_plans ADD COLUMN overtime_minutes INTEGER;
+
+-- v8  (calendar inbox: what the last look saw; titles are never stored)
+calendar_events_seen(id TEXT PK, series_id TEXT, calendar_id TEXT, start_at REAL, end_at REAL,
+                     change TEXT, previous_start_at REAL, changed_at REAL)
+calendars_known(id TEXT PK, added_at REAL)
+
+-- v9
+checklist_items(id TEXT PK, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+                title TEXT, position INT, created_at REAL, done_at REAL)
+
+-- v10
+habits(id TEXT PK, title TEXT, symbol TEXT, color_hex TEXT, schedule TEXT,
+       position INT, start_day INT, archived_at REAL)
+habit_checks(habit_id TEXT REFERENCES habits(id) ON DELETE CASCADE, day INT, PRIMARY KEY(habit_id, day))
+
+-- v11
+projects(id TEXT PK, title TEXT, details TEXT, color_hex TEXT, target_day INT, created_at REAL, archived_at REAL)
+ALTER TABLE tasks ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL;
+
+-- v12  (records only; the images are files)
+screen_captures(id TEXT PK, taken_at REAL, day INT, task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+                file_name TEXT, byte_size INT, is_unchanged INT, deleted_at REAL, sent_at REAL)
 ```
 `day`/`planned_day` columns are `EpochDay` integers (Gregorian wall-calendar date) → stable when the time zone or calendar changes.
 Indices: `tasks(planned_day)`, `tasks(status)`, `tasks(due_at)`, `tasks(category_id)`, `tasks(updated_at)`,
@@ -167,6 +200,9 @@ a file with no row is reclaimed the next time its task is deleted.
 - Deleting a recurrence template never deletes generated tasks.
 - `task_events` is append-only; nothing in the app deletes from it.
 - Rescheduling writes a `rescheduled` event, never rewrites history.
+- Deleting a project never deletes its tasks (`ON DELETE SET NULL`); deleting a habit deletes its checks.
+- Deleting a screenshot, by hand or by age, removes the file but keeps its row (`deleted_at` is set only when the user did it).
+- Restoring or importing data never turns screenshots on: that is agreed to on each Mac.
 - `UNIQUE(template_id, occurrence_key)` makes recurring generation idempotent.
 - Deleting a task moves it to the Trash (`deleted_at` set): every query leaves it out (`TaskQuery.trash`, and sessions/events/notes of trashed tasks via `liveTasksOnly`), it cannot be changed until restored, and recurring generation does not recreate a trashed occurrence. After `TrashPolicy.retentionDays` (30) it is purged at launch.
 - Deleting a task *permanently* (from the Trash) is the one exception to "nothing is really deleted": it
@@ -175,6 +211,40 @@ a file with no row is reclaimed the next time its task is deleted.
   the task, unlike a category name or a recurring rule's history. Its OS
   notifications are cancelled *before* the delete, because the cascade removes
   the reminder rows that name them.
+
+### 3.1 Backups
+
+| Form | Contents | Restore |
+|---|---|---|
+| `.kynorabackup`, complete | `kynora.sqlite`, `Attachments/`, `manifest.json` | replaces the database, adds attachment files |
+| `.kynorabackup`, partial (`isPartial` in the manifest) | `archive.json` (chosen parts and months; open tasks always), `Attachments/` | merged like a JSON archive, removes nothing |
+| `.kynoraencrypted` | either of the above, zipped and encrypted | asks for the password, then as above |
+
+The encrypted file is `KYNORAENC1`, a length-prefixed JSON header (manifest,
+salt, rounds) and length-prefixed AES-256-GCM pieces of up to 4 MB. The key is
+PBKDF2-HMAC-SHA256 with 600,000 rounds. The header, the piece number and a
+"last piece" flag are authenticated, so pieces cannot be changed, reordered or
+cut off unnoticed. The header stays readable so that old copies can be found
+and removed without the password; it reveals only when and how the copy was made.
+
+Every copy is built in a temporary folder, moved into place when complete, and
+only then may older *automatic* copies go (`BackupSchedule`); the newest always
+stays. A failed cloud copy never affects the local backup. Screenshots are not
+part of any backup.
+
+### 3.2 Screenshots
+
+Every half minute `ScreenshotService.runIfDue` checks, in order: turned on, not
+on a focus break, interval passed, inside the agreed hours and not paused, macOS
+permission, screen unlocked, a task running. After the capture it checks again,
+because the user may have paused or locked meanwhile. Excluded apps are left out
+by ScreenCaptureKit itself. `ImageShrinker` writes HEIC of about 150 KB at most;
+a screen that did not change is recorded without an image. Then come the
+notification and the clean-up by age and space, oldest first. While the feature
+is on, the menu bar item is always shown.
+
+`ProgressDigest` builds the optional email. Time without a running task appears
+there only as text. The Excel report gets a *Screenshots* sheet with small JPEGs.
 
 ## 4. Navigation
 
@@ -186,10 +256,14 @@ Sidebar                  Shortcut
  Upcoming (calendar)     ⌘4
  Recurring               ⌘5
  Reports & Analytics     ⌘6
- Trash                   ⌘7
+ Trash                   ⌘7   (a tab of Backlog)
+ Habits                  ⌘8
+ Projects                ⌘9
 Today Planning           sheet — from Today, Dashboard, or any "move to today"
  Settings                ⌘,
-Quick Add (anywhere)     ⌘N
+Quick Add                ⌘N   (from any app: ⌃⌥N, adjustable)
+Search tasks and notes   ⌘K
+Weekly Review            ⇧⌘W
 Daily Review             ⇧⌘R
 Export (opens Reports)   ⌘E
 Close task detail        Esc
@@ -218,7 +292,7 @@ home in the Daily Review.
 3. **Execution:** once the plan is confirmed, the Today screen becomes the workload: the list in priority & plan order, and the day as a Gantt chart (`GanttChartView`) with one row per task and meeting — the plan as an outline, the actual as solid segments built only from Start/Pause/Complete (nothing can be dragged, so plan vs actual stays honest), overlapping plans flagged on their rows. Start/Pause/Resume accumulates `work_sessions` (two tasks at once by default, configurable in Settings; starting one more asks which one to stop) → progress notes and file/screenshot attachments append to the task → Complete (always explicit, never automatic), after which the row shows how much faster or slower it was than planned.
 4. **Reminders:** every planned task is given reminders by `ReminderPolicy` (critical gets start + pre-deadline + overdue; low gets deadline only), scheduled through `UNUserNotificationCenter`.
 5. **Daily review:** end of day → completed/incomplete/delayed, planned vs actual, blockers, delay reasons, one-click carry-over to tomorrow (preserving history and incrementing `carried_over_count`).
-6. **Report:** Reports → pick range → Export .xlsx → 4 sheets incl. Gantt.
+6. **Report:** Reports → pick range → Export .xlsx → 4 sheets incl. Gantt, plus Screenshots when there are any.
 
 ## 6. Milestones
 
@@ -241,6 +315,10 @@ home in the Daily Review.
 | 15 | Today Planning and Workload merged into **Today** (workload only once the day is planned); Today Planning becomes a sheet with a Gantt of tasks + meetings and free-slot time picking, opened automatically when a task moves into today | ✅ |
 | 16 | Gantt redesigned to one row per task with plan vs actual bars (actual only from Start/Pause/Complete), progress %, finished faster/slower; story points and velocity; schema v6 | ✅ |
 | 17 | Upcoming as one calendar with a right-hand day/task panel; Today in two tabs (plan, Gantt); Gantt fills its area and widens its axis; per-day working hours with up to 2h overtime; schema v7 | ✅ |
+| 18 | Reminder settings, notification buttons, the bell, start at login, automatic local backup, clean-up and reset | ✅ |
+| 19 | Calendar inbox, meeting reminders, quiet time and pausing (v8); bulk actions in Backlog; bell at the far right of the title bar | ✅ |
+| 20 | Checklists (v9), habits (v10), projects (v11), focus sessions, global Quick Add, ⌘K search, insights, day loads, drag and drop, weekly review, appearance setting | ✅ |
+| 21 | Periodic screenshots with reports and progress email (v12); cloud backup copy with optional encryption; the "K" icon | ✅ |
 
 ## 7. Testing strategy
 

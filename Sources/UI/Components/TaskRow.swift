@@ -131,7 +131,7 @@ struct TaskRow: View {
                 Button(action: onStartPause) {
                     Image(systemName: isRunning ? "pause.circle.fill" : "play.circle")
                         .font(.system(size: 17))
-                        .foregroundStyle(isRunning ? Theme.warning : Color.accentColor)
+                        .foregroundStyle(isRunning ? Theme.warning : Theme.accent)
                 }
                 .buttonStyle(.plain)
                 .help(isRunning ? "Pause work" : "Start working")
@@ -195,7 +195,7 @@ struct CompletionToggle: View {
     private var color: Color {
         switch task.status {
         case .completed: Theme.success
-        case .inProgress, .paused: Color.accentColor
+        case .inProgress, .paused: Theme.accent
         default: .secondary
         }
     }

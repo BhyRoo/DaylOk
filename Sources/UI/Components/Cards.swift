@@ -160,7 +160,7 @@ struct MetricTile: View {
     var title: String
     var value: String
     var caption: String?
-    var tint: Color = .accentColor
+    var tint: Color = Theme.accent
     var systemImage: String?
 
     var body: some View {

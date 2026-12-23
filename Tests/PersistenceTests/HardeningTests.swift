@@ -292,6 +292,17 @@ struct ArchiveTests {
         try await stack.attachments.save(
             TaskAttachment(taskID: task.id, kind: .file, displayName: "log.txt", storedName: "x.txt", byteSize: 12)
         )
+        var changes = ChangeSet()
+        let project = Project(title: "Launch", targetDay: EpochDay(20_100), createdAt: Date())
+        let habit = Habit(title: "Read", schedule: .weekly(times: 3), startDay: EpochDay(19_990))
+        var assigned = other
+        assigned.projectID = project.id
+        changes.tasks = [assigned]
+        changes.projects = [project]
+        changes.checklist = [ChecklistItem(taskID: task.id, title: "Step", createdAt: Date(), doneAt: Date())]
+        changes.habits = [habit]
+        changes.habitChecks = [HabitCheck(habitID: habit.id, day: EpochDay(20_000))]
+        try await stack.writer.commit(changes)
         var settings = AppSettings.default
         settings.workdayEndMinutes = 19 * 60
         try await stack.settings.save(settings)

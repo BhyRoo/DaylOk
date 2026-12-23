@@ -35,6 +35,7 @@ public struct TaskQuery: Hashable, Sendable {
     public var trash: TrashFilter
     /// Only tasks created from these calendar events.
     public var calendarEventIDs: Set<String>?
+    public var projectID: ProjectID?
 
     public init(
         statuses: Set<TaskStatus>? = nil,
@@ -48,7 +49,8 @@ public struct TaskQuery: Hashable, Sendable {
         ascending: Bool = false,
         limit: Int? = nil,
         trash: TrashFilter = .excluded,
-        calendarEventIDs: Set<String>? = nil
+        calendarEventIDs: Set<String>? = nil,
+        projectID: ProjectID? = nil
     ) {
         self.statuses = statuses
         self.categoryIDs = categoryIDs
@@ -62,6 +64,7 @@ public struct TaskQuery: Hashable, Sendable {
         self.limit = limit
         self.trash = trash
         self.calendarEventIDs = calendarEventIDs
+        self.projectID = projectID
     }
 
     public static func open() -> TaskQuery {
@@ -241,6 +244,37 @@ extension AttachmentRepository {
         for id in uniqued(taskIDs) { result += try await attachments(taskID: id) }
         return result.sorted { $0.createdAt < $1.createdAt }
     }
+}
+
+public protocol ChecklistRepository: Sendable {
+    /// In the user's order.
+    func items(taskID: TaskID) async throws -> [ChecklistItem]
+}
+
+public protocol HabitRepository: Sendable {
+    func habits() async throws -> [Habit]
+    /// Checks from `day` on; every check when `nil`.
+    func checks(since day: EpochDay?) async throws -> [HabitCheck]
+}
+
+public protocol ProjectRepository: Sendable {
+    /// Active first, soonest target first.
+    func projects() async throws -> [Project]
+}
+
+public protocol ScreenCaptureRepository: Sendable {
+    func captures(in range: ClosedRange<Int>) async throws -> [ScreenCapture]
+    func captures(taskID: TaskID) async throws -> [ScreenCapture]
+    /// Every capture that still has an image, oldest first.
+    func stored() async throws -> [ScreenCapture]
+}
+
+/// What Kynora saw in the calendars at the last look (see `CalendarDiffer`).
+public protocol CalendarInboxRepository: Sendable {
+    func events() async throws -> [SeenEvent]
+    func calendars() async throws -> [KnownCalendar]
+    /// Replaces everything remembered, in one transaction.
+    func replace(events: [SeenEvent], calendars: [KnownCalendar]) async throws
 }
 
 /// Read access to the user's calendars. The EventKit implementation lives in

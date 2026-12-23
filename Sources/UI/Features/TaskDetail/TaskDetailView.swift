@@ -11,6 +11,8 @@ final class TaskDetailModel {
     var notes: [Note] = []
     var reminders: [Reminder] = []
     var attachments: [TaskAttachment] = []
+    var checklist: [ChecklistItem] = []
+    var projects: [Project] = []
     var noteDraft = ""
     var titleDraft = ""
     var isEditingTitle = false
@@ -30,6 +32,8 @@ final class TaskDetailModel {
             let notes = try await environment.tasks.notes(for: taskID)
             let reminders = await environment.reminders.pendingReminders(taskID: taskID)
             let attachments = try await environment.tasks.attachments(for: taskID)
+            let checklist = try await environment.checklists.items(for: taskID)
+            let projects = try await environment.projects.all(includeArchived: true)
             // A newer load (or the panel closing) superseded this one: drop
             // its results rather than overwrite fresher state.
             try Task.checkCancellation()
@@ -40,6 +44,8 @@ final class TaskDetailModel {
             self.notes = notes
             self.reminders = reminders
             self.attachments = attachments
+            self.checklist = checklist
+            self.projects = projects
             // Never overwrite what the user is in the middle of typing.
             if !isDelayDraftDirty { delayDraft = task?.delayReason ?? "" }
             if !isEditingTitle { titleDraft = task?.title ?? "" }
@@ -104,9 +110,11 @@ struct TaskDetailView: View {
                     if isLocked { lockedNotice(task) }
                     Group {
                         attributes(task)
+                        ChecklistCard(taskID: taskID, items: model.checklist)
                         progress(task)
                         workLog(task)
                         attachmentsSection(task)
+                        TaskScreenshotsCard(taskID: taskID)
                     }
                     // Finished work is a record: read it, but reopen it to change it.
                     .disabled(isLocked)
@@ -179,6 +187,7 @@ struct TaskDetailView: View {
                         commandButton(command, for: task).buttonStyle(.bordered)
                     }
                 }
+                if task.status.isOpen { FocusMenu(task: task) }
                 Spacer()
                 Button {
                     app.send(.moveToTrash, to: task.id)
@@ -228,11 +237,23 @@ struct TaskDetailView: View {
                     ForEach(app.categories) { Text($0.name).tag(CategoryID?.some($0.id)) }
                 }
 
+                if !model.projects.isEmpty {
+                    labeledPicker("Project", selection: Binding(
+                        get: { task.projectID },
+                        set: { value in update(task) { $0.projectID = value } }
+                    )) {
+                        Text("None").tag(ProjectID?.none)
+                        ForEach(model.projects.filter { $0.archivedAt == nil || $0.id == task.projectID }) {
+                            Text($0.title).tag(ProjectID?.some($0.id))
+                        }
+                    }
+                }
+
                 labeledPicker("Estimate", selection: Binding(
                     get: { task.estimatedMinutes ?? app.settings.defaultEstimateMinutes },
                     set: { value in update(task) { $0.estimatedMinutes = value } }
                 )) {
-                    ForEach([5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 480], id: \.self) {
+                    ForEach(Set([5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 480, task.estimatedMinutes ?? 30]).sorted(), id: \.self) {
                         Text(formatMinutes($0)).tag($0)
                     }
                 }
@@ -316,7 +337,10 @@ struct TaskDetailView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Slider(
+                if model.checklist.percentDone != nil {
+                    ProgressView(value: Double(percent), total: 100)
+                    Text("Follows the checklist.").font(.caption).foregroundStyle(.secondary)
+                } else { Slider(
                     value: Binding(
                         get: { model.progressDraft ?? Double(task.completionPercent) },
                         set: { value in
@@ -343,6 +367,7 @@ struct TaskDetailView: View {
                 )
                 .accessibilityLabel("Progress")
                 .accessibilityValue("\(percent) percent")
+                }
 
                 if task.carriedOverCount > 0 || !model.delayDraft.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
@@ -551,7 +576,7 @@ struct TaskDetailView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(model.events.reversed()) { event in
                         HStack(alignment: .top, spacing: 8) {
-                            Circle().fill(Color.accentColor.opacity(0.5)).frame(width: 5, height: 5).padding(.top, 5)
+                            Circle().fill(Theme.accent.opacity(0.5)).frame(width: 5, height: 5).padding(.top, 5)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(eventLabel(event)).font(.caption.weight(.medium))
                                 if let detail = event.detail, !detail.isEmpty {

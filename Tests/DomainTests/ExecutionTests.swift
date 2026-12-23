@@ -173,7 +173,8 @@ struct ExecutionTests {
         let now = Fixture.date("2026-03-02 06:00", calendar: calendar) // Monday
         let reminders = policy.routineReminders(from: now, days: 7)
 
-        #expect(reminders.count == 10) // 5 working days × 2 routines
+        // 5 working days × (planning + 2 repeats, review)
+        #expect(reminders.count == 20)
         #expect(reminders.allSatisfy { !calendar.isDateInWeekend($0.fireAt) })
         #expect(reminders.allSatisfy { $0.fireAt > now })
     }

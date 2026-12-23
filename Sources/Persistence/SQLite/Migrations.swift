@@ -50,7 +50,7 @@ public struct Migrator: Sendable {
         return latestVersion
     }
 
-    public static let all: [Migration] = [v1, v2, v3, v4, v5, v6, v7]
+    public static let all: [Migration] = [v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12]
 
     static let v1 = Migration(version: 1, name: "initial-schema", sql: """
     CREATE TABLE categories (
@@ -237,5 +237,89 @@ extension Migrator {
     ALTER TABLE daily_plans ADD COLUMN workday_start INTEGER;
     ALTER TABLE daily_plans ADD COLUMN workday_end INTEGER;
     ALTER TABLE daily_plans ADD COLUMN overtime_minutes INTEGER;
+    """)
+}
+
+extension Migrator {
+    /// What was in the calendars at the last look, to notice what is new. Only
+    /// ids, times and state: titles stay in the calendar.
+    static let v8 = Migration(version: 8, name: "calendar-inbox", sql: """
+    CREATE TABLE calendar_events_seen (
+        id TEXT PRIMARY KEY,
+        series_id TEXT NOT NULL,
+        calendar_id TEXT NOT NULL,
+        start_at REAL NOT NULL,
+        end_at REAL NOT NULL,
+        change TEXT,
+        previous_start_at REAL,
+        changed_at REAL
+    );
+    CREATE TABLE calendars_known (
+        id TEXT PRIMARY KEY,
+        added_at REAL
+    );
+    """)
+}
+
+extension Migrator {
+    static let v9 = Migration(version: 9, name: "checklists", sql: """
+    CREATE TABLE checklist_items (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at REAL NOT NULL,
+        done_at REAL
+    );
+    CREATE INDEX idx_checklist_task ON checklist_items(task_id);
+    """)
+
+    static let v10 = Migration(version: 10, name: "habits", sql: """
+    CREATE TABLE habits (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        symbol TEXT NOT NULL,
+        color_hex TEXT NOT NULL,
+        schedule TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        start_day INTEGER NOT NULL,
+        archived_at REAL
+    );
+    CREATE TABLE habit_checks (
+        habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+        day INTEGER NOT NULL,
+        PRIMARY KEY (habit_id, day)
+    );
+    """)
+
+    static let v11 = Migration(version: 11, name: "projects", sql: """
+    CREATE TABLE projects (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        details TEXT NOT NULL DEFAULT '',
+        color_hex TEXT NOT NULL,
+        target_day INTEGER,
+        created_at REAL NOT NULL,
+        archived_at REAL
+    );
+    ALTER TABLE tasks ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL;
+    CREATE INDEX idx_tasks_project ON tasks(project_id) WHERE project_id IS NOT NULL;
+    """)
+
+    /// Records of periodic screenshots; the images are files of their own.
+    static let v12 = Migration(version: 12, name: "screen-captures", sql: """
+    CREATE TABLE screen_captures (
+        id TEXT PRIMARY KEY,
+        taken_at REAL NOT NULL,
+        day INTEGER NOT NULL,
+        task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+        file_name TEXT,
+        byte_size INTEGER NOT NULL DEFAULT 0,
+        is_unchanged INTEGER NOT NULL DEFAULT 0,
+        deleted_at REAL,
+        sent_at REAL
+    );
+    CREATE INDEX idx_captures_day ON screen_captures(day);
+    CREATE INDEX idx_captures_task ON screen_captures(task_id) WHERE task_id IS NOT NULL;
     """)
 }

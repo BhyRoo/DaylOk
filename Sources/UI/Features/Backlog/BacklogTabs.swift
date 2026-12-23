@@ -1,21 +1,35 @@
 import SwiftUI
+import Domain
 
-/// Backlog and Trash as two tabs of one page. Each tab is its own
-/// destination (`.backlog`, `.trash`), so ⌘2 / ⌘7 and "show in Trash" still
-/// land on the right one; the sidebar only lists Backlog.
+/// The tabs of the Backlog page: the Backlog itself, scheduled work, finished
+/// work, everything, and the Trash. Trash is its own destination, so ⌘7 and
+/// "show in Trash" still land on it; the sidebar only lists Backlog.
 struct BacklogTabs: View {
     @Environment(AppModel.self) private var app
     @Environment(SidebarCounts.self) private var counts
 
+    private enum Tab: Hashable {
+        case tasks(TaskListScope)
+        case trash
+    }
+
     var body: some View {
         Picker("Show", selection: Binding(
-            get: { app.destination == .trash ? Destination.trash : .backlog },
-            set: { app.destination = $0 }
+            get: { app.destination == .trash ? Tab.trash : .tasks(app.router.backlogScope) },
+            set: { tab in
+                switch tab {
+                case let .tasks(scope):
+                    app.router.backlogScope = scope
+                    app.destination = .backlog
+                case .trash:
+                    app.destination = .trash
+                }
+            }
         )) {
-            Label(title("Backlog", count: counts.backlog), systemImage: Destination.backlog.symbolName)
-                .tag(Destination.backlog)
-            Label(title("Trash", count: counts.trash), systemImage: Destination.trash.symbolName)
-                .tag(Destination.trash)
+            ForEach(TaskListScope.allCases, id: \.self) { scope in
+                Text(title(scope.title, count: counts.count(for: scope))).tag(Tab.tasks(scope))
+            }
+            Text(title("Trash", count: counts.trash)).tag(Tab.trash)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
@@ -24,5 +38,16 @@ struct BacklogTabs: View {
 
     private func title(_ name: String, count: Int) -> String {
         count > 0 ? "\(name) (\(count))" : name
+    }
+}
+
+extension TaskListScope {
+    var title: String {
+        switch self {
+        case .backlog: String(localized: "Backlog")
+        case .scheduled: String(localized: "Scheduled")
+        case .done: String(localized: "Done")
+        case .all: String(localized: "All")
+        }
     }
 }

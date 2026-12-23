@@ -16,6 +16,9 @@ public struct DemoData: Sendable {
     public struct Manifest: Codable, Sendable {
         public var taskIDs: [TaskID]
         public var noteIDs: [NoteID]
+        // Missing in manifests written by older versions.
+        public var habitIDs: [HabitID]?
+        public var projectIDs: [ProjectID]?
     }
 
     public init() {}
@@ -34,6 +37,12 @@ public struct DemoData: Sendable {
 
     public static func isLoaded(in environment: AppEnvironment) -> Bool {
         FileManager.default.fileExists(atPath: manifestURL(for: environment).path)
+    }
+
+    /// How many tasks in this database came from the sample data.
+    public static func taskCount(in environment: AppEnvironment) async throws -> Int {
+        guard let manifest = loadManifest(environment) else { return 0 }
+        return try await environment.stack.tasks.tasks(ids: manifest.taskIDs).count
     }
 
     private static func loadManifest(_ environment: AppEnvironment) -> Manifest? {
@@ -58,6 +67,8 @@ public struct DemoData: Sendable {
         for noteID in manifest.noteIDs {
             try? await environment.stack.notes.delete(id: noteID)
         }
+        for habitID in manifest.habitIDs ?? [] { try? await environment.habits.delete(habitID) }
+        for projectID in manifest.projectIDs ?? [] { try? await environment.projects.delete(projectID) }
         try? FileManager.default.removeItem(at: Self.manifestURL(for: environment))
     }
 
@@ -296,6 +307,36 @@ public struct DemoData: Sendable {
             ))
         }
 
+        let now = environment.timeSource.now
+        let project = Project(
+            title: "Billing refactor", details: "One billing path for every plan, with tests",
+            targetDay: today.adding(days: 21), createdAt: now
+        )
+        var extras = ChangeSet()
+        for index in tasks.indices where ["Development", "DevOps"].contains(tasks[index].categoryNameSnapshot) && tasks[index].deletedAt == nil {
+            tasks[index].projectID = project.id
+        }
+        if let index = tasks.firstIndex(where: { $0.title == "Restore staging from backup" }) {
+            let steps = ["Find the latest backup", "Restore to a scratch server", "Compare row counts", "Switch staging over", "Tell the team"]
+            extras.checklist = steps.enumerated().map { offset, title in
+                ChecklistItem(taskID: tasks[index].id, title: title, position: offset, createdAt: now, doneAt: offset < 2 ? now : nil)
+            }
+            tasks[index].completionPercent = 40
+        }
+        let read = Habit(title: "Read 20 pages", symbolName: "book", colorHex: "#5E5CE6", startDay: today.adding(days: -20))
+        let run = Habit(title: "Workout", symbolName: "figure.run", colorHex: "#FF375F", schedule: .weekly(times: 3), position: 1, startDay: today.adding(days: -20))
+        let inbox = Habit(title: "Clear the inbox", symbolName: "drop", colorHex: "#30B0C7", schedule: .days(Weekday.workdays), position: 2, startDay: today.adding(days: -20))
+        extras.habits = [read, run, inbox]
+        extras.habitChecks = (0...20).flatMap { back -> [HabitCheck] in
+            let day = today.adding(days: -back)
+            return [
+                back != 9 ? HabitCheck(habitID: read.id, day: day) : nil,
+                back % 2 == 1 ? HabitCheck(habitID: run.id, day: day) : nil,
+                back > 0 && back != 4 && !calendar.isWeekend(day: day) ? HabitCheck(habitID: inbox.id, day: day) : nil,
+            ].compactMap(\.self)
+        }
+
+        try await environment.projects.save(project)
         try await environment.stack.writer.commit(
             tasks: tasks,
             events: events,
@@ -318,11 +359,15 @@ public struct DemoData: Sendable {
             ]
         )
 
+        try await environment.stack.writer.commit(extras)
+
         // Notes attached to a task aren't cascade-deleted by the schema (only
         // sessions, events and reminders are), so every note created above —
         // task-attached or standalone — is tracked here, not just the
         // standalone ones, so `removeSampleData` can clean up completely.
-        let manifest = Manifest(taskIDs: tasks.map(\.id), noteIDs: notes.map(\.id))
+        let manifest = Manifest(
+            taskIDs: tasks.map(\.id), noteIDs: notes.map(\.id), habitIDs: extras.habits.map(\.id), projectIDs: [project.id]
+        )
         try Self.saveManifest(manifest, environment)
         return manifest
     }

@@ -14,6 +14,7 @@ public struct ExportService: Sendable {
     private let categories: any CategoryRepository
     private let timeSource: any TimeSource
     private let settings: any SettingsProviding
+    private let captures: @Sendable (ClosedRange<Int>) async throws -> [ReportCapture]
 
     public init(
         tasks: any TaskRepository,
@@ -23,7 +24,8 @@ public struct ExportService: Sendable {
         plans: any DailyPlanRepository,
         categories: any CategoryRepository,
         timeSource: any TimeSource,
-        settings: any SettingsProviding
+        settings: any SettingsProviding,
+        captures: @escaping @Sendable (ClosedRange<Int>) async throws -> [ReportCapture] = { _ in [] }
     ) {
         self.tasks = tasks
         self.sessions = sessions
@@ -33,6 +35,7 @@ public struct ExportService: Sendable {
         self.categories = categories
         self.timeSource = timeSource
         self.settings = settings
+        self.captures = captures
     }
 
     /// Collects everything a report needs in one pass.
@@ -85,7 +88,8 @@ public struct ExportService: Sendable {
                 sessions: sessionsByTask.values.flatMap { $0 },
                 categories: allCategories,
                 now: timeSource.now
-            )
+            ),
+            captures: try await captures(resolved)
         )
     }
 

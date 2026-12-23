@@ -125,8 +125,8 @@ struct DashboardView: View {
             Text(number)
                 .font(.caption.weight(.bold).monospacedDigit())
                 .frame(width: 20, height: 20)
-                .background(Color.accentColor.opacity(0.18), in: Circle())
-                .foregroundStyle(Color.accentColor)
+                .background(Theme.accent.opacity(0.18), in: Circle())
+                .foregroundStyle(Theme.accent)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.callout.weight(.semibold))
@@ -167,7 +167,7 @@ struct DashboardView: View {
                 title: "Planned today",
                 value: "\(summary.plannedToday.count)",
                 caption: "\(formatMinutes(summary.workload.plannedMinutes)) of work",
-                tint: .accentColor,
+                tint: Theme.accent,
                 systemImage: "checklist"
             )
             MetricTile(
@@ -245,7 +245,7 @@ struct DashboardView: View {
                     x: .value("Day", app.calendar.date(from: day.day), unit: .day),
                     y: .value("Completed", day.completedCount)
                 )
-                .foregroundStyle(Color.accentColor.gradient)
+                .foregroundStyle(Theme.accent.gradient)
                 .cornerRadius(3)
 
                 LineMark(
@@ -292,7 +292,7 @@ struct DashboardView: View {
                     x: .value("Day", app.calendar.date(from: day.day), unit: .day),
                     y: .value("Estimated", day.estimatedMinutes)
                 )
-                .foregroundStyle(Color.accentColor.opacity(0.18))
+                .foregroundStyle(Theme.accent.opacity(0.18))
 
                 LineMark(
                     x: .value("Day", app.calendar.date(from: day.day), unit: .day),

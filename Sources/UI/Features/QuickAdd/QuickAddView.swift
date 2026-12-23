@@ -25,6 +25,8 @@ final class QuickAddModel {
     /// `nil` = keep what the text says; `.some(nil)` = no deadline.
     var dueOverride: Date??
     var notes = ""
+    var projectID: ProjectID?
+    var projects: [Project] = []
 
     private var pendingTask: Task<Void, Never>?
 
@@ -69,11 +71,14 @@ final class QuickAddModel {
         guard let resolved else { return false }
         isSaving = true
         defer { isSaving = false }
-        let notes = notes
+        let notes = notes.trimmingCharacters(in: .whitespaces).isEmpty ? nil : notes
+        let projectID = projectID
         return await app.perform {
             let created = try await app.environment.tasks.create(from: resolved)
-            if !notes.trimmingCharacters(in: .whitespaces).isEmpty {
-                _ = try await app.environment.tasks.edit(created.id, TaskPatch(details: notes))
+            if notes != nil || projectID != nil {
+                _ = try await app.environment.tasks.edit(
+                    created.id, TaskPatch(details: notes, projectID: projectID.map { .some($0) })
+                )
             }
         }
     }
@@ -87,6 +92,7 @@ final class QuickAddModel {
         plannedDayOverride = nil
         dueOverride = nil
         notes = ""
+        projectID = nil
         isAdvancedShown = true
     }
 }
@@ -96,6 +102,10 @@ struct QuickAddView: View {
     @Environment(\.dismiss) private var dismiss
     @ViewState private var model = QuickAddModel()
     @FocusState private var isInputFocused: Bool
+    /// Set when shown in its own window instead of a sheet.
+    var onClose: (() -> Void)?
+
+    init(onClose: (() -> Void)? = nil) { self.onClose = onClose }
 
     var body: some View {
         @Bindable var model = model
@@ -137,7 +147,7 @@ struct QuickAddView: View {
 
                 Spacer()
 
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button("Cancel", role: .cancel) { close() }
                     .keyboardShortcut(.cancelAction)
                 Button("Add Task") { Task { await submit() } }
                     .buttonStyle(.borderedProminent)
@@ -148,6 +158,7 @@ struct QuickAddView: View {
         .padding(18)
         .frame(width: 560)
         .background(Color(nsColor: .windowBackgroundColor))
+        .task { model.projects = (try? await app.environment.projects.all()) ?? [] }
         .onAppear {
             isInputFocused = true
             if let day = app.router.quickAddDay {
@@ -155,6 +166,10 @@ struct QuickAddView: View {
                 app.router.quickAddDay = nil
             }
         }
+    }
+
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
     }
 
     // MARK: - Date
@@ -255,6 +270,15 @@ struct QuickAddView: View {
                 }
             }
 
+            if let actual = suggestion.actualEstimate, actual.differs(from: suggestion.estimateMinutes) {
+                HStack(spacing: 6) {
+                    Label("Tasks like this usually take \(formatMinutes(actual.minutes)).", systemImage: "hourglass")
+                        .foregroundStyle(Theme.warning)
+                    Button("Use \(formatMinutes(actual.minutes))") { model.estimateOverride = actual.minutes }.buttonStyle(.link)
+                }
+                .font(.caption)
+            }
+
             if !suggestion.rationale.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(suggestion.rationale, id: \.self) { reason in
@@ -306,7 +330,7 @@ struct QuickAddView: View {
                     get: { model.estimateOverride ?? model.resolved?.estimateMinutes ?? 30 },
                     set: { model.estimateOverride = $0 }
                 )) {
-                    ForEach([5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240], id: \.self) {
+                    ForEach(estimateChoices, id: \.self) {
                         Text(formatMinutes($0)).tag($0)
                     }
                 }
@@ -340,6 +364,18 @@ struct QuickAddView: View {
                     }
                 }
             }
+            if !model.projects.isEmpty {
+                GridRow {
+                    Text("Project").font(.caption).foregroundStyle(.secondary)
+                    Picker("Project", selection: $model.projectID) {
+                        Text("None").tag(ProjectID?.none)
+                        ForEach(model.projects) { Text($0.title).tag(ProjectID?.some($0.id)) }
+                    }
+                    .labelsHidden()
+                    .gridCellColumns(3)
+                    .frame(maxWidth: 300, alignment: .leading)
+                }
+            }
         }
 
         VStack(alignment: .leading, spacing: 4) {
@@ -350,6 +386,12 @@ struct QuickAddView: View {
                 .padding(4)
                 .background(Theme.subtleBackground, in: RoundedRectangle(cornerRadius: 6))
         }
+    }
+
+    /// The usual lengths, plus the one in effect ("~1h 20m" is not one of them).
+    private var estimateChoices: [Int] {
+        let current = model.estimateOverride ?? model.resolved?.estimateMinutes ?? 30
+        return Set([5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, current]).sorted()
     }
 
     private func chip(_ symbol: String, _ text: String) -> some View {
@@ -368,7 +410,7 @@ struct QuickAddView: View {
         guard model.resolved != nil else { return }
         if await model.save(app) {
             model.reset()
-            dismiss()
+            close()
         }
     }
 }

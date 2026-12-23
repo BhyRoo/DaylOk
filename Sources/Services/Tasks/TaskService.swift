@@ -76,12 +76,18 @@ public struct TaskService: Sendable {
         let history = try await tasks.tasks(
             matching: TaskQuery(sort: .updatedAt, ascending: false, limit: 400)
         )
+        let parsedTitle = NaturalInputParser(calendar: timeSource.calendar).parse(input, now: timeSource.now).title
+        let similar = engine.similarTasks(to: parsedTitle, in: history).filter { $0.status == .completed }
+        let now = timeSource.now
+        let logged = similar.isEmpty ? [:] : try await sessions.sessions(taskIDs: similar.map(\.id))
+            .reduce(into: [TaskID: Int]()) { $0[$1.taskID, default: 0] += $1.seconds(now: now) }
         return engine.suggest(
             input: input,
             history: history,
             categories: try await categories.all(includeArchived: false),
             recommendations: recommendations,
-            now: timeSource.now
+            actualMinutes: logged.mapValues { $0 / 60 },
+            now: now
         )
     }
 
@@ -213,6 +219,7 @@ public struct TaskService: Sendable {
         if let dueAt = patch.dueAt { task.dueAt = dueAt }
         if let estimate = patch.estimatedMinutes { task.estimatedMinutes = estimate }
         if let points = patch.points { task.points = points.map { max(0, $0) } }
+        if let projectID = patch.projectID { task.projectID = projectID }
         if let priority = patch.priority {
             let mutation = lifecycle.changePriority(task, to: priority, at: now)
             task = mutation.task
@@ -243,9 +250,6 @@ public struct TaskService: Sendable {
         try await edit(task.id, TaskPatch(from: stored, to: task))
     }
 
-    /// Deletes a task. Its pending notifications are withdrawn first — once
-    /// the row is gone its reminders cascade away and could not be found to
-    /// cancel any more.
     // MARK: - Trash
 
     /// Moves a task to the Trash. A running task is paused first (its work
@@ -254,21 +258,9 @@ public struct TaskService: Sendable {
     @discardableResult
     public func moveToTrash(_ taskID: TaskID) async throws -> WorkTask {
         let task = try await require(taskID)
-        let now = timeSource.now
+        let mutation = try trashMutation(task, at: timeSource.now)
         var changes = ChangeSet()
-        var mutation: TaskMutation
-        if task.status == .inProgress {
-            let running = try await sessions.runningSessions().last { $0.taskID == taskID }
-            mutation = try lifecycle.pause(task, at: now, note: "Moved to Trash")
-            mutation.task.deletedAt = now
-            changes.record(mutation, runningSession: running, now: now)
-        } else {
-            mutation = TaskMutation(task: task, events: [])
-            mutation.task.deletedAt = now
-            mutation.task.updatedAt = now
-            changes.tasks.append(mutation.task)
-        }
-        changes.events.append(TaskEvent(taskID: taskID, kind: .movedToTrash, at: now))
+        changes.record(mutation, runningSession: try await runningSession(of: taskID), now: timeSource.now)
 
         await reminders.cancel(taskID: taskID)
         do {
@@ -278,6 +270,91 @@ public struct TaskService: Sendable {
             throw error
         }
         return mutation.task
+    }
+
+    private func trashMutation(_ task: WorkTask, at now: Date) throws -> TaskMutation {
+        var mutation = task.status == .inProgress
+            ? try lifecycle.pause(task, at: now, note: "Moved to Trash")
+            : TaskMutation(task: task, events: [])
+        mutation.task.deletedAt = now
+        mutation.task.updatedAt = now
+        mutation.events.append(TaskEvent(taskID: task.id, kind: .movedToTrash, at: now))
+        return mutation
+    }
+
+    private func runningSession(of taskID: TaskID) async throws -> WorkSession? {
+        try await sessions.runningSessions().last { $0.taskID == taskID }
+    }
+
+    // MARK: - Many tasks at once
+
+    /// Applies `action` to every task it fits, in one transaction: all of
+    /// them change, or none. Returns the changed tasks.
+    @discardableResult
+    public func perform(_ action: BulkAction, on ids: [TaskID]) async throws -> [WorkTask] {
+        let found = try await tasks.tasks(ids: ids).filter(action.applies)
+        guard !found.isEmpty else { return [] }
+        if action == .deletePermanently {
+            _ = try await deletePermanently(found.map(\.id))
+            return found
+        }
+
+        let now = timeSource.now
+        let open = Dictionary(
+            try await sessions.runningSessions().map { ($0.taskID, $0) }, uniquingKeysWith: { _, last in last }
+        )
+        var nextOrder = 0
+        if case let .plan(day) = action {
+            nextOrder = (try await tasks.tasks(matching: .planned(on: day)).map(\.planOrder).max() ?? -1) + 1
+        }
+        var newCategoryName: String?
+        if case let .changeCategory(id) = action { newCategoryName = try await categoryName(id) }
+
+        var changes = ChangeSet()
+        for task in found {
+            var mutation = TaskMutation(task: task, events: [])
+            switch action {
+            case .moveToTrash:
+                mutation = try trashMutation(task, at: now)
+            case let .plan(day):
+                guard task.plannedDay != day else { continue }
+                mutation = try lifecycle.reschedule(
+                    task, to: day, at: now, isCarryOver: task.plannedDay.map { $0 < day } ?? false
+                )
+                mutation.task.planOrder = nextOrder
+                nextOrder += 1
+            case .moveToBacklog:
+                mutation = try lifecycle.unplan(task, at: now)
+            case let .changePriority(priority):
+                mutation = lifecycle.changePriority(task, to: priority, at: now)
+            case let .changeCategory(id):
+                mutation.task.categoryID = id
+                mutation.task.categoryNameSnapshot = newCategoryName
+                mutation.task.updatedAt = now
+            case .complete:
+                mutation = try lifecycle.complete(task, at: now)
+            case .reopen:
+                mutation = try lifecycle.transition(task, to: .planned, at: now, detail: "Reopened")
+            case .restoreFromTrash:
+                mutation.task.deletedAt = nil
+                mutation.task.updatedAt = now
+                mutation.events = [TaskEvent(taskID: task.id, kind: .restoredFromTrash, at: now)]
+            case .deletePermanently:
+                continue
+            }
+            changes.record(mutation, runningSession: open[task.id], now: now)
+        }
+        guard !changes.isEmpty else { return [] }
+        try await writer.commit(changes)
+        for task in changes.tasks {
+            if task.isTrashed || !task.status.isOpen {
+                await reminders.cancel(taskID: task.id)
+            } else {
+                await reminders.reschedule(for: task)
+            }
+        }
+        logger.info("Bulk change of \(changes.tasks.count) task(s)")
+        return changes.tasks
     }
 
     /// Takes a task out of the Trash exactly as it was when it was deleted
@@ -441,7 +518,8 @@ public struct TaskService: Sendable {
                     throw try await limitReached(running)
                 }
             }
-            await reminders.reschedule(for: mutation.task)
+            // Includes a task paused to make room: its nudges changed too.
+            for task in changes.tasks { await reminders.reschedule(for: task) }
             return mutation.task
         }
     }
@@ -470,7 +548,9 @@ public struct TaskService: Sendable {
 
     @discardableResult
     public func pause(_ taskID: TaskID, note: String? = nil) async throws -> WorkTask {
-        try await stop(taskID, using: { try lifecycle.pause($0, at: $1, note: note) }, note: note)
+        let task = try await stop(taskID, using: { try lifecycle.pause($0, at: $1, note: note) }, note: note)
+        await reminders.reschedule(for: task)
+        return task
     }
 
     @discardableResult

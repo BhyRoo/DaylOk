@@ -44,6 +44,15 @@ public struct ChangeSet: Sendable {
     /// Tasks removed entirely (their sessions, events, reminders and
     /// attachment rows cascade). Applied after every upsert.
     public var deletedTaskIDs: [TaskID]
+    public var checklist: [ChecklistItem] = []
+    public var deletedChecklistIDs: [ChecklistItemID] = []
+    public var habits: [Habit] = []
+    public var deletedHabitIDs: [HabitID] = []
+    public var habitChecks: [HabitCheck] = []
+    public var removedHabitChecks: [HabitCheck] = []
+    public var projects: [Project] = []
+    public var deletedProjectIDs: [ProjectID] = []
+    public var captures: [ScreenCapture] = []
     /// Verified inside the transaction, after the writes above.
     public var preconditions: [WritePrecondition]
 
@@ -75,6 +84,8 @@ public struct ChangeSet: Sendable {
         tasks.isEmpty && events.isEmpty && sessions.isEmpty && notes.isEmpty
             && plans.isEmpty && templates.isEmpty && reminders.isEmpty
             && clearRemindersFor.isEmpty && deletedTaskIDs.isEmpty
+            && checklist.isEmpty && deletedChecklistIDs.isEmpty && habits.isEmpty && deletedHabitIDs.isEmpty
+            && habitChecks.isEmpty && removedHabitChecks.isEmpty && projects.isEmpty && deletedProjectIDs.isEmpty && captures.isEmpty
     }
 
     /// Adds a lifecycle mutation together with the session bookkeeping it
@@ -109,6 +120,15 @@ public struct ChangeSet: Sendable {
         reminders += other.reminders
         clearRemindersFor += other.clearRemindersFor
         deletedTaskIDs += other.deletedTaskIDs
+        checklist += other.checklist
+        deletedChecklistIDs += other.deletedChecklistIDs
+        habits += other.habits
+        deletedHabitIDs += other.deletedHabitIDs
+        habitChecks += other.habitChecks
+        removedHabitChecks += other.removedHabitChecks
+        projects += other.projects
+        deletedProjectIDs += other.deletedProjectIDs
+        captures += other.captures
         preconditions += other.preconditions
     }
 }

@@ -88,6 +88,23 @@ public struct ConditionalFormat: Hashable, Sendable {
     }
 }
 
+/// A JPEG placed with its top left corner in a cell. Size in pixels.
+public struct SheetImage: Hashable, Sendable {
+    public var row: Int
+    public var column: Int
+    public var jpeg: Data
+    public var width: Int
+    public var height: Int
+
+    public init(row: Int, column: Int, jpeg: Data, width: Int, height: Int) {
+        self.row = row
+        self.column = column
+        self.jpeg = jpeg
+        self.width = width
+        self.height = height
+    }
+}
+
 public struct Worksheet: Sendable {
     public var name: String
     public var rows: [[Cell]] = []
@@ -98,6 +115,9 @@ public struct Worksheet: Sendable {
     public var freezeAt: (row: Int, column: Int)?
     public var autoFilter: CellRange?
     public var defaultRowHeight: Double?
+    /// Heights in points of single rows.
+    public var rowHeights: [Int: Double] = [:]
+    public var images: [SheetImage] = []
     public var showGridlines: Bool = true
 
     public init(name: String) {

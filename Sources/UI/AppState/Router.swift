@@ -11,8 +11,13 @@ import Domain
 public final class Router {
     public var destination: Destination = .dashboard
     public var selectedTaskID: TaskID?
+    /// The Backlog page's tab (Trash is its own destination).
+    public var backlogScope: TaskListScope = .backlog
     public var isQuickAddPresented = false
     public var isReviewPresented = false
+    public var isWeeklyReviewPresented = false
+    /// ⌘K
+    public var isSearchPresented = false
     /// A start that was refused because the running limit is reached.
     /// RootView asks which running task to stop.
     public var pendingStart: PendingStart?
@@ -20,8 +25,17 @@ public final class Router {
     public var planning: PlanningRequest?
     /// Upcoming's side panel lists the selected day (until it is closed).
     public var isDayPanelOpen = false
+    /// A day Upcoming should select when it appears.
+    public var upcomingDay: EpochDay?
     /// The day Quick Add starts on, when it was opened for a calendar day.
     public var quickAddDay: EpochDay?
+
+    /// The bell's list is open.
+    public var isAttentionPresented = false
+    /// The one-time offer (open at login, automatic backup).
+    public var isSetupOfferPresented = false
+    /// The Settings tab to show.
+    public var settingsTab: SettingsTab = .general
 
     public init() {}
 
@@ -53,4 +67,8 @@ public struct PendingStart: Identifiable, Sendable {
     public let running: [WorkTask]
     public let limit: Int
     public var id: TaskID { taskID }
+}
+
+public enum SettingsTab: Hashable, Sendable {
+    case general, workday, reminders, screenshots, categories, backup, data
 }

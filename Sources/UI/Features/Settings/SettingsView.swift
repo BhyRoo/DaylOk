@@ -8,33 +8,45 @@ import Services
 public struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @ViewState private var draft = AppSettings.default
-    @ViewState private var isLoaded = false
     @ViewState private var launchAtLogin = false
     @ViewState private var loginItemStatus: LoginItemService.Status = .disabled
     @ViewState private var loginItemError: String?
     @ViewState private var databaseMode: DatabaseMode = .real
     @ViewState private var isRestoreConfirmationShown = false
+    @ViewState private var encryptedBackup: URL?
+    @ViewState private var restorePassword = ""
 
     public init() {}
 
     public var body: some View {
-        TabView {
-            generalTab.tabItem { Label("General", systemImage: "gearshape") }
-            workdayTab.tabItem { Label("Workday", systemImage: "clock") }
-            notificationsTab.tabItem { Label("Reminders", systemImage: "bell") }
-            categoriesTab.tabItem { Label("Categories", systemImage: "folder") }
-            dataTab.tabItem { Label("Data", systemImage: "externaldrive") }
+        @Bindable var router = app.router
+        TabView(selection: $router.settingsTab) {
+            generalTab.tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
+            workdayTab.tabItem { Label("Workday", systemImage: "clock") }.tag(SettingsTab.workday)
+            notificationsTab.tabItem { Label("Reminders", systemImage: "bell") }.tag(SettingsTab.reminders)
+            ScreenshotSettingsView(preferences: binding(\.screenshots))
+                .tabItem { Label("Screenshots", systemImage: "camera.metering.center.weighted") }.tag(SettingsTab.screenshots)
+            categoriesTab.tabItem { Label("Categories", systemImage: "folder") }.tag(SettingsTab.categories)
+            backupTab.tabItem { Label("Backup", systemImage: "clock.arrow.circlepath") }.tag(SettingsTab.backup)
+            dataTab.tabItem { Label("Data", systemImage: "externaldrive") }.tag(SettingsTab.data)
         }
-        .frame(width: 560, height: 430)
+        .frame(width: 660, height: 560)
+        .alert("This backup has a password", isPresented: Binding(
+            get: { encryptedBackup != nil }, set: { if !$0 { encryptedBackup = nil } }
+        ), presenting: encryptedBackup) { url in
+            SecureField("Password", text: $restorePassword)
+            Button("Restore") { runRestore(from: url, password: restorePassword); restorePassword = "" }
+            Button("Cancel", role: .cancel) { restorePassword = "" }
+        }
         .alert("Backup restored", isPresented: $isRestoreConfirmationShown) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Your data, settings and reminders now match the backup.")
+            Text("The data from the backup is in Kynora now.")
         }
         .task {
-            guard !isLoaded else { return }
+            // Every time the window opens: settings can change elsewhere (the
+            // setup offer, a restore), and saving a stale draft would undo it.
             draft = app.settings
-            isLoaded = true
             loginItemStatus = LoginItemService.status
             launchAtLogin = loginItemStatus != .disabled
             databaseMode = DatabaseMode.current
@@ -63,6 +75,24 @@ public struct SettingsView: View {
 
     private var generalTab: some View {
         Form {
+            Section("Appearance") {
+                Picker("Appearance", selection: binding(\.appearance)) {
+                    Text("Same as macOS").tag(AppearanceMode.system)
+                    Text("Light").tag(AppearanceMode.light)
+                    Text("Dark").tag(AppearanceMode.dark)
+                }
+                .pickerStyle(.segmented)
+            }
+            Section("Quick Add from any app") {
+                LabeledContent("Shortcut") { HotKeyRecorder(hotKey: binding(\.quickAddHotKey)) }
+                if app.isHotKeyTaken {
+                    Text("Another app already uses this shortcut. Choose a different one.")
+                        .font(.caption).foregroundStyle(Theme.warning)
+                } else {
+                    Text("Opens a small Quick Add window on top of the app you are in. Kynora has to be running; the menu bar is enough.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Menu bar") {
                 Toggle("Show Kynora in the menu bar", isOn: binding(\.showsMenuBarExtra))
                 Toggle("Keep running when the window is closed", isOn: binding(\.keepsRunningWhenWindowClosed))
@@ -79,6 +109,15 @@ public struct SettingsView: View {
                     get: { launchAtLogin },
                     set: { setLaunchAtLogin($0) }
                 ))
+                Picker("When opened at login", selection: binding(\.startsHiddenAtLogin)) {
+                    Text("Stay in the menu bar").tag(true)
+                    Text("Open the window").tag(false)
+                }
+                .disabled(!launchAtLogin)
+                if draft.startsHiddenAtLogin, !draft.showsMenuBarExtra {
+                    Text("The menu bar icon is off, so the window opens anyway.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if let loginItemError {
                     Text(loginItemError).font(.caption).foregroundStyle(.red)
                 } else if loginItemStatus == .requiresApproval {
@@ -111,6 +150,10 @@ public struct SettingsView: View {
                 timePicker("Day starts", minutes: binding(\.workdayStartMinutes))
                 timePicker("Day ends", minutes: binding(\.workdayEndMinutes))
                 LabeledContent("Daily capacity", value: formatMinutes(draft.dailyCapacityMinutes))
+            }
+            Section("Focus") {
+                MinutesPicker(title: "Focus time", minutes: binding(\.focusMinutes), presets: [25, 50, 90])
+                MinutesPicker(title: "Break", minutes: binding(\.focusBreakMinutes), presets: [0, 5, 10, 15], zeroLabel: "No break")
             }
             Section("Working days") {
                 HStack(spacing: 4) {
@@ -164,36 +207,114 @@ public struct SettingsView: View {
                 Toggle("Enable notifications", isOn: binding(\.notificationsEnabled))
                 permissionRow
             }
-            Section("What to notify about") {
-                Toggle("Task start reminders", isOn: binding(\.taskStartRemindersEnabled))
-                Toggle("Deadline reminders", isOn: binding(\.deadlineRemindersEnabled))
-                Toggle("Overdue alerts", isOn: binding(\.overdueRemindersEnabled))
-                Picker("Deadline lead time", selection: binding(\.deadlineLeadMinutes)) {
-                    ForEach([10, 15, 30, 60, 120], id: \.self) { Text(formatMinutes($0)).tag($0) }
+            Section("Plan your day") {
+                Toggle("Remind me to plan the day", isOn: binding(\.morningPlanningReminderEnabled))
+                Group {
+                    MinutesPicker(title: "When", minutes: binding(\.planningLeadMinutes),
+                                  zeroLabel: "When the workday starts", suffix: String(localized: "before the workday"))
+                    MinutesPicker(title: "Repeat until planned", minutes: binding(\.planningRepeatMinutes),
+                                  zeroLabel: "Don’t repeat")
+                    if draft.planningRepeatMinutes > 0 {
+                        Stepper("Repeat at most \(draft.planningMaxRepeats) times",
+                                value: binding(\.planningMaxRepeats), in: 1...6)
+                    }
                 }
+                .disabled(!draft.morningPlanningReminderEnabled)
+            }
+            .disabled(!draft.notificationsEnabled)
+
+            Section("Task start") {
+                Toggle("Time to start", isOn: binding(\.taskStartRemindersEnabled))
+                Group {
+                    MinutesPicker(title: "Low and medium priority", minutes: binding(\.startLeadMinutes),
+                                  suffix: String(localized: "before"))
+                    MinutesPicker(title: "High priority", minutes: binding(\.startLeadHighMinutes),
+                                  suffix: String(localized: "before"))
+                    MinutesPicker(title: "Critical priority", minutes: binding(\.startLeadCriticalMinutes),
+                                  suffix: String(localized: "before"))
+                }
+                .disabled(!draft.taskStartRemindersEnabled)
+                Toggle("Not started yet", isOn: binding(\.missedStartRemindersEnabled))
+                Group {
+                    MinutesPicker(title: "After the start time", minutes: binding(\.missedStartDelayMinutes),
+                                  presets: [5, 10, 15, 30, 60])
+                    MinutesPicker(title: "Remind once more", minutes: binding(\.missedStartRepeatMinutes),
+                                  zeroLabel: "Don’t repeat", suffix: String(localized: "later"))
+                }
+                .disabled(!draft.missedStartRemindersEnabled)
+            }
+            .disabled(!draft.notificationsEnabled)
+
+            Section("While working") {
+                Toggle("Estimate used up", isOn: binding(\.overEstimateRemindersEnabled))
+                MinutesPicker(title: "When", minutes: binding(\.overEstimateDelayMinutes),
+                              zeroLabel: "Right away", suffix: String(localized: "over"))
+                    .disabled(!draft.overEstimateRemindersEnabled)
+                Toggle("Timer still running after work", isOn: binding(\.leftRunningRemindersEnabled))
+                MinutesPicker(title: "After the workday ends", minutes: binding(\.leftRunningDelayMinutes),
+                              zeroLabel: "Right away", suffix: String(localized: "later"))
+                    .disabled(!draft.leftRunningRemindersEnabled)
+            }
+            .disabled(!draft.notificationsEnabled)
+
+            Section("Deadlines") {
+                Toggle("Deadline reminders", isOn: binding(\.deadlineRemindersEnabled))
+                MinutesPicker(title: "Before the deadline", minutes: binding(\.deadlineLeadMinutes),
+                              presets: [10, 15, 30, 60, 120])
+                    .disabled(!draft.deadlineRemindersEnabled)
                 Text("Critical work is warned four times earlier than this, high priority twice.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Overdue alerts", isOn: binding(\.overdueRemindersEnabled))
+            }
+            .disabled(!draft.notificationsEnabled)
+
+            Section("Meetings") {
+                Toggle("Before a meeting", isOn: binding(\.meetingRemindersEnabled))
+                MinutesPicker(title: "When", minutes: binding(\.meetingLeadMinutes), suffix: String(localized: "before"))
+                    .disabled(!draft.meetingRemindersEnabled)
+                Toggle("Calendar changes", isOn: binding(\.incomingEventsNotify))
+                MinutesPicker(title: "Combine changes within", minutes: binding(\.incomingMergeMinutes),
+                              zeroLabel: "Don’t combine")
+                    .disabled(!draft.incomingEventsNotify)
+                Text("Calendar.app has alerts of its own, so a meeting can be announced twice.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .disabled(!draft.notificationsEnabled || !draft.calendarSyncEnabled)
+
+            Section("Quiet time") {
+                Toggle("Only during working hours", isOn: binding(\.quietOutsideWorkingHours))
+                Text("Outside them reminders wait in the bell. You can also pause every reminder for an hour from the menu bar.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .disabled(!draft.notificationsEnabled)
 
-            Section("Daily routine") {
-                Toggle("Morning planning reminder", isOn: binding(\.morningPlanningReminderEnabled))
-                timePicker("Morning reminder at", minutes: binding(\.morningPlanningMinutes))
+            Section("Other") {
                 Toggle("End-of-day review reminder", isOn: binding(\.dailyReviewReminderEnabled))
-                timePicker("Review reminder at", minutes: binding(\.dailyReviewMinutes))
+                MinutesPicker(title: "Review reminder", minutes: binding(\.reviewLeadMinutes),
+                              zeroLabel: "When the workday ends", suffix: String(localized: "before the workday ends"))
+                    .disabled(!draft.dailyReviewReminderEnabled)
+                MinutesPicker(title: "Snooze for", minutes: binding(\.snoozeMinutes), presets: [5, 10, 15, 30, 60])
             }
             .disabled(!draft.notificationsEnabled)
         }
         .formStyle(.grouped)
+        .task { await app.refreshNotificationPermission() }
     }
 
     @ViewBuilder
     private var permissionRow: some View {
         switch app.notificationPermission {
         case .authorised:
-            Label("macOS notifications are allowed", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(Theme.success)
-                .font(.caption)
+            HStack {
+                Label("macOS notifications are allowed", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Theme.success)
+                    .font(.caption)
+                Spacer()
+                Button("Send a Test") {
+                    Task { await app.environment.reminders.sendTest() }
+                }
+                .controlSize(.small)
+            }
         case .denied:
             VStack(alignment: .leading, spacing: 4) {
                 Label("Notifications are blocked in System Settings", systemImage: "exclamationmark.triangle.fill")
@@ -221,15 +342,20 @@ public struct SettingsView: View {
         CategorySettingsView()
     }
 
+    private var backupTab: some View {
+        BackupSettingsView(
+            preferences: binding(\.backup),
+            cloud: binding(\.cloudBackup),
+            workdayEndMinutes: draft.workdayEndMinutes,
+            onRestore: restore
+        )
+    }
+
     private var dataTab: some View {
         Form {
-            Section("Backup") {
-                LabeledContent("Database", value: app.environment.databaseURL.path)
+            Section("Database") {
+                LabeledContent("File", value: app.environment.databaseURL.path)
                     .font(.caption)
-                HStack {
-                    Button("Back up now…") { backup() }
-                    Button("Restore from backup…") { restore() }
-                }
             }
             Section("Portable archive") {
                 Text("A JSON archive holds every task, session, note and recurring rule — useful for moving between machines.")
@@ -238,6 +364,9 @@ public struct SettingsView: View {
                     Button("Export archive…") { exportArchive() }
                     Button("Import archive…") { importArchive() }
                 }
+            }
+            if databaseMode == .real {
+                EraseDataSection { draft = app.settings }
             }
             Section("Sample data") {
                 if databaseMode == .example {
@@ -262,7 +391,7 @@ public struct SettingsView: View {
                 }
             }
             Section {
-                Text("All data stays on this Mac. There is no account and nothing is uploaded.")
+                Text("All data stays on this Mac. There is no account. Only two things can leave it, both off until you turn them on: a backup copy in your cloud folder, and progress emails sent through Mail.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -282,7 +411,13 @@ public struct SettingsView: View {
         )
     }
 
-    private func apply(_ settings: AppSettings) {
+    private func apply(_ changed: AppSettings) {
+        var merged = changed
+        // Changed elsewhere (menu bar, bell, Upcoming) while this window is open.
+        merged.pause = app.settings.pause
+        merged.screenshots.pausedUntil = app.settings.screenshots.pausedUntil
+        merged.hiddenCalendarIDs = app.settings.hiddenCalendarIDs
+        let settings = merged
         draft = settings
         Task { await app.perform { try await app.environment.updateSettings(settings) } }
     }
@@ -298,22 +433,15 @@ public struct SettingsView: View {
         )
     }
 
-    private func backup() {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Kynora-backup.sqlite"
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { await app.perform { try await app.environment.backup.backup(to: url) } }
+    private func restore(from url: URL) {
+        if BackupPackage.isEncrypted(url) { encryptedBackup = url } else { runRestore(from: url, password: nil) }
     }
 
-    private func restore() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+    private func runRestore(from url: URL, password: String?) {
         Task {
             // Only report success when the restore actually went through —
             // `perform` has already surfaced the error otherwise.
-            let restored = await app.perform { try await app.environment.restoreBackup(from: url) }
+            let restored = await app.perform { try await app.environment.restoreBackup(from: url, password: password) }
             if restored {
                 await app.reloadCategories()
                 draft = app.settings

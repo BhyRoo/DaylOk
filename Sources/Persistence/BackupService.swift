@@ -140,10 +140,16 @@ public struct BackupService: Sendable {
         public var attachments: [TaskAttachment]
         public var settings: AppSettings?
         public var decisions: [Decision]
+        // Added later; missing in older archives.
+        public var checklist: [ChecklistItem] = []
+        public var habits: [Habit] = []
+        public var habitChecks: [HabitCheck] = []
+        public var projects: [Project] = []
 
         enum CodingKeys: String, CodingKey {
             case version, exportedAt, categories, tasks, sessions, events, notes, plans, templates
             case reminders, attachments, settings, decisions
+            case checklist, habits, habitChecks, projects
         }
 
         public init(
@@ -191,6 +197,10 @@ public struct BackupService: Sendable {
             attachments = try container.decodeIfPresent([TaskAttachment].self, forKey: .attachments) ?? []
             settings = try container.decodeIfPresent(AppSettings.self, forKey: .settings)
             decisions = try container.decodeIfPresent([Decision].self, forKey: .decisions) ?? []
+            checklist = try container.decodeIfPresent([ChecklistItem].self, forKey: .checklist) ?? []
+            habits = try container.decodeIfPresent([Habit].self, forKey: .habits) ?? []
+            habitChecks = try container.decodeIfPresent([HabitCheck].self, forKey: .habitChecks) ?? []
+            projects = try container.decodeIfPresent([Project].self, forKey: .projects) ?? []
         }
     }
 
@@ -210,7 +220,7 @@ public struct BackupService: Sendable {
             return Archive.Decision(signature: signature, decision: decision, decidedAt: row.date("decided_at") ?? Date())
         }
 
-        let archive = Archive(
+        var archive = Archive(
             version: Self.archiveVersion,
             exportedAt: Date(),
             categories: try await CategoryStore.fetch(database, "ORDER BY sort_order, id"),
@@ -225,6 +235,10 @@ public struct BackupService: Sendable {
             settings: try await stack.settings.load(),
             decisions: decisions
         )
+        archive.checklist = try await ChecklistStore.fetch(database, "ORDER BY task_id, position, id")
+        archive.habits = try await HabitStore.fetch(database, "ORDER BY position, id")
+        archive.habitChecks = try await HabitCheckTable.fetch(database, "ORDER BY day, habit_id")
+        archive.projects = try await ProjectStore.fetch(database, "ORDER BY created_at, id")
         return try Self.encodeArchive(archive)
     }
 
@@ -281,8 +295,11 @@ public struct BackupService: Sendable {
             copy.categoryID = resolve(template.categoryID)
             return copy
         }
+        let projectIDs = Set(archive.projects.map(\.id))
+            .union(try await existingIDs(ProjectStore.self, archive.tasks.compactMap(\.projectID)))
         let tasks = archive.tasks.map { task -> WorkTask in
             var copy = task
+            if let projectID = task.projectID, !projectIDs.contains(projectID) { copy.projectID = nil }
             copy.categoryID = resolve(task.categoryID)
             if let templateID = task.templateID, !templateIDs.contains(templateID) {
                 copy.templateID = nil
@@ -292,13 +309,14 @@ public struct BackupService: Sendable {
 
         // Child rows must reference a task that exists after the import.
         let referenced = archive.sessions.map(\.taskID) + archive.attachments.map(\.taskID)
-            + archive.reminders.compactMap(\.taskID)
+            + archive.reminders.compactMap(\.taskID) + archive.checklist.map(\.taskID)
         let taskIDs = Set(tasks.map(\.id)).union(try await existingIDs(TaskStore.self, referenced))
         func known(_ id: TaskID?) -> Bool { id.map(taskIDs.contains) ?? true }
 
         var statements: [Statement] = []
         statements += newCategories.map(CategoryStore.upsert)
         statements += try templates.map(TemplateStore.upsert)
+        statements += try archive.projects.map(ProjectStore.upsertStatement)
         statements += try tasks.map(TaskStore.upsert)
         statements += archive.events.map(EventStore.insert)
         statements += archive.sessions.filter { known($0.taskID) }.map(SessionStore.upsert)
@@ -315,6 +333,10 @@ public struct BackupService: Sendable {
                 [.text($0.signature), .text($0.decision.rawValue), .date($0.decidedAt)]
             )
         }
+        statements += try archive.checklist.filter { known($0.taskID) }.map(ChecklistStore.upsertStatement)
+        let habitIDs = Set(archive.habits.map(\.id)).union(try await existingIDs(HabitStore.self, archive.habitChecks.map(\.habitID)))
+        statements += try archive.habits.map(HabitStore.upsertStatement)
+        statements += try archive.habitChecks.filter { habitIDs.contains($0.habitID) }.map(HabitCheckTable.upsertStatement)
         if let settings = archive.settings {
             statements.append(try SettingsStore.upsert(settings))
         }

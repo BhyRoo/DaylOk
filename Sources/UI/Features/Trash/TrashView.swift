@@ -28,6 +28,8 @@ struct TrashView: View {
     @Environment(AppModel.self) private var app
     @ViewState private var model: TrashModel
     @ViewState private var isEmptyConfirmationShown = false
+    /// `nil` outside selection mode.
+    @ViewState private var selection: Set<TaskID>?
     @ViewState private var pendingPermanentDelete: WorkTask?
 
     init(model: TrashModel = TrashModel()) {
@@ -39,6 +41,8 @@ struct TrashView: View {
             title: "Backlog",
             subtitle: String(localized: "Deleted tasks stay in the Trash for \(TrashPolicy.default.retentionDays) days, then are removed for good."),
             toolbar: {
+                Button("Select", systemImage: "checklist") { selection = [] }
+                    .disabled(model.tasks.isEmpty || selection != nil)
                 Button(role: .destructive) {
                     isEmptyConfirmationShown = true
                 } label: {
@@ -48,6 +52,9 @@ struct TrashView: View {
             }
         ) {
             BacklogTabs()
+            if selection != nil {
+                BulkActionBar(tasks: model.tasks, selection: selected, isTrash: true) { selection = nil }
+            }
             Card {
                 if model.tasks.isEmpty {
                     EmptyStateView(
@@ -90,8 +97,13 @@ struct TrashView: View {
         }
     }
 
+    private var selected: Binding<Set<TaskID>> {
+        Binding(get: { selection ?? [] }, set: { selection = $0 })
+    }
+
     private func row(_ task: WorkTask) -> some View {
         HStack(alignment: .center, spacing: 12) {
+            if selection != nil { SelectionCheckbox(id: task.id, selection: selected) }
             Image(systemName: task.status.symbolName)
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)

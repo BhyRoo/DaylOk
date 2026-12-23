@@ -10,6 +10,7 @@ final class UpcomingModel {
     var month: EpochDay
     var selectedDay: EpochDay
     var agendas: [EpochDay: DayAgenda] = [:]
+    var loads: [EpochDay: DayLoad] = [:]
     var unscheduledWithDeadline: [WorkTask] = []
     /// Backlog tasks with a deadline, on the day they are due.
     var deadlinesByDay: [EpochDay: [WorkTask]] = [:]
@@ -26,7 +27,6 @@ final class UpcomingModel {
     struct LoadKey: Hashable {
         var dataVersion: Int
         var month: EpochDay
-        var calendarVersion: Int
     }
 
     /// The six weeks shown in the grid, starting on the calendar's first weekday.
@@ -45,12 +45,14 @@ final class UpcomingModel {
             guard let first = days.first, let last = days.last else { return }
             let service = app.environment.calendar
             let agendas = try await service.agendas(in: first...last)
+            let loads = try await app.environment.insights.loads(for: agendas)
             let unscheduled = try await app.environment.queries.unscheduledWithDeadline()
             let access = await service.access()
             let active = await service.isActive()
             let calendars = active ? await service.calendars() : []
             try Task.checkCancellation()
             self.agendas = Dictionary(uniqueKeysWithValues: agendas.map { ($0.day, $0) })
+            self.loads = loads
             unscheduledWithDeadline = unscheduled
             deadlinesByDay = Dictionary(grouping: unscheduled) { task in
                 app.calendar.epochDay(for: task.dueAt ?? .distantPast)
@@ -91,8 +93,6 @@ final class UpcomingModel {
 struct UpcomingView: View {
     @Environment(AppModel.self) private var app
     @ViewState private var model: UpcomingModel
-    /// Bumped when the user's calendars change outside Kynora.
-    @ViewState private var calendarVersion = 0
 
     init(model: UpcomingModel? = nil) {
         _model = ViewState(wrappedValue: model ?? UpcomingModel())
@@ -130,14 +130,16 @@ struct UpcomingView: View {
         }
         .modifier(UpcomingSidePanel(model: model))
         .onAppear {
-            if model.isLoading { model.showToday(app.today, calendar: app.calendar) }
+            if model.isLoading, app.router.upcomingDay == nil, model.selectedDay == EpochDay(0) { model.showToday(app.today, calendar: app.calendar) }
         }
-        .task(id: UpcomingModel.LoadKey(dataVersion: app.dataVersion, month: model.month, calendarVersion: calendarVersion)) {
+        .task(id: UpcomingModel.LoadKey(dataVersion: app.dataVersion, month: model.month)) {
             await model.reload(app)
         }
-        .task {
-            // New invitations, moved meetings, syncs from other devices.
-            for await _ in app.environment.calendar.changes() { calendarVersion += 1 }
+        // The bell can ask for a day while this page is already open.
+        .onChange(of: app.router.upcomingDay, initial: true) {
+            guard let day = app.router.upcomingDay else { return }
+            model.showToday(day, calendar: app.calendar)
+            app.router.upcomingDay = nil
         }
     }
 
@@ -198,7 +200,7 @@ struct UpcomingView: View {
                 let updated = settings
                 _ = await app.perform { try await app.environment.updateSettings(updated) }
             }
-            calendarVersion += 1
+            await app.calendarDidChange()
         } catch {
             app.present(error)
         }
@@ -232,6 +234,7 @@ private struct MonthGrid: View {
                     DayCell(
                         day: day,
                         agenda: model.agendas[day],
+                        load: day >= app.today ? model.loads[day] : nil,
                         deadlines: model.deadlinesByDay[day] ?? [],
                         isInMonth: isInMonth(day),
                         isSelected: day == model.selectedDay && app.router.isDayPanelOpen,
@@ -239,6 +242,7 @@ private struct MonthGrid: View {
                         isCompact: isCompact
                     )
                     .onTapGesture { onSelect(day) }
+                    .modifier(TaskDropTarget(day: day))
                 }
             }
         }
@@ -260,6 +264,7 @@ private struct DayCell: View {
     @Environment(AppModel.self) private var app
     var day: EpochDay
     var agenda: DayAgenda?
+    var load: DayLoad?
     var deadlines: [WorkTask] = []
     var isInMonth: Bool
     var isSelected: Bool
@@ -276,7 +281,7 @@ private struct DayCell: View {
                     .font(.callout.weight(isToday ? .bold : .medium))
                     .foregroundStyle(isToday ? Color.white : (isInMonth ? Color.primary : Color.secondary))
                     .frame(minWidth: 22, minHeight: 22)
-                    .background(isToday ? Color.accentColor : .clear, in: Circle())
+                    .background(isToday ? Theme.accent : .clear, in: Circle())
                 Spacer(minLength: 0)
                 if let agenda, !agenda.pendingInvitations.isEmpty {
                     Image(systemName: "envelope.fill")
@@ -299,16 +304,17 @@ private struct DayCell: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
+            if let load, load.level != .free { LoadBar(load: load) }
         }
         .padding(6)
         .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(isSelected ? Color.accentColor.opacity(0.14) : Theme.subtleBackground)
+                .fill(isSelected ? Theme.accent.opacity(0.14) : Theme.subtleBackground)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(isSelected ? Color.accentColor.opacity(0.7) : Theme.hairline, lineWidth: isSelected ? 1.5 : 1)
+                .strokeBorder(isSelected ? Theme.accent.opacity(0.7) : Theme.hairline, lineWidth: isSelected ? 1.5 : 1)
         )
         .opacity(isInMonth ? 1 : 0.55)
         .contentShape(Rectangle())
@@ -355,6 +361,7 @@ private struct DayCell: View {
         if !agenda.tasks.isEmpty { parts.append(formatTaskCount(agenda.tasks.count)) }
         if !agenda.events.isEmpty { parts.append(String(localized: "\(agenda.events.count) events")) }
         if !agenda.conflicts.isEmpty { parts.append(String(localized: "\(agenda.conflicts.count) conflicts")) }
+        if let load, load.level != .free { parts.append(LoadBar(load: load).text) }
         if !deadlines.isEmpty { parts.append(String(localized: "\(deadlines.count) deadlines")) }
         return parts.joined(separator: ", ")
     }
@@ -416,6 +423,7 @@ private enum PreviewRow: Identifiable {
                     .strokeBorder(conflict ? Theme.warning : .clear, lineWidth: 1)
             )
             .opacity(task.status.isOpen ? 1 : 0.6)
+            .draggableTask(task)
         case let .event(event, time):
             HStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 1)
@@ -448,6 +456,7 @@ private enum PreviewRow: Identifiable {
                 RoundedRectangle(cornerRadius: 4)
                     .strokeBorder(Theme.warning.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             )
+            .draggableTask(task)
         case let .done(count):
             HStack(spacing: 3) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 8))
@@ -460,6 +469,46 @@ private enum PreviewRow: Identifiable {
     }
 }
 
+/// A task dragged onto a day moves there. Past days take nothing, and
+/// calendar events cannot be dragged: Kynora only reads the calendar.
+private struct TaskDropTarget: ViewModifier {
+    @Environment(AppModel.self) private var app
+    var day: EpochDay
+    @ViewState private var isTargeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if isTargeted, day >= app.today {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent, lineWidth: 2)
+                }
+            }
+            .dropDestination(for: String.self) { items, _ in
+                let ids = items.compactMap(TaskDrag.taskID)
+                guard day >= app.today, !ids.isEmpty else { return false }
+                Task { await app.run(BulkAction.plan(on: day), on: Set(ids)) }
+                return true
+            } isTargeted: { isTargeted = $0 }
+    }
+}
+
+/// How a task travels in a drag, so other dropped text is never mistaken for one.
+enum TaskDrag {
+    private static let prefix = "kynora-task:"
+    static func payload(_ id: TaskID) -> String { prefix + id.rawValue }
+    static func taskID(_ text: String) -> TaskID? {
+        text.hasPrefix(prefix) ? TaskID(rawValue: String(text.dropFirst(prefix.count))) : nil
+    }
+}
+
+extension View {
+    /// Open tasks can be dragged to another day.
+    @ViewBuilder
+    func draggableTask(_ task: WorkTask) -> some View {
+        if task.status.isOpen { draggable(TaskDrag.payload(task.id)) } else { self }
+    }
+}
+
 private struct CalendarLegend: View {
     var showsEvents: Bool
 
@@ -468,7 +517,7 @@ private struct CalendarLegend: View {
             Label {
                 Text("Task")
             } icon: {
-                RoundedRectangle(cornerRadius: 3).fill(Color.accentColor.opacity(0.25)).frame(width: 14, height: 9)
+                RoundedRectangle(cornerRadius: 3).fill(Theme.accent.opacity(0.25)).frame(width: 14, height: 9)
             }
             if showsEvents {
                 Label {
@@ -481,6 +530,13 @@ private struct CalendarLegend: View {
             Label("Conflict", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(Theme.warning)
             Label("Deadline, not planned", systemImage: "flag.fill")
+            Label {
+                Text("Load: room, full, overloaded")
+            } icon: {
+                HStack(spacing: 2) {
+                    ForEach([DayLoad.Level.light, .full, .overloaded], id: \.self) { Capsule().fill($0.color).frame(width: 7, height: 3) }
+                }
+            }
             Spacer(minLength: 0)
         }
         .lineLimit(1)
@@ -595,7 +651,7 @@ private struct DayPanel: View {
                                     case let .event(event):
                                         EventRow(event: event, timeText: time, hasConflict: entry.hasConflict, linkedTaskID: entry.linkedTaskID)
                                     case let .task(task):
-                                        AgendaTaskRow(task: task, timeText: time, hasConflict: entry.hasConflict)
+                                        AgendaTaskRow(task: task, timeText: time, hasConflict: entry.hasConflict).draggableTask(task)
                                     }
                                 }
                             }
@@ -604,7 +660,7 @@ private struct DayPanel: View {
                         if !agenda.unscheduledTasks.isEmpty {
                             section("Tasks without a time") {
                                 ForEach(agenda.unscheduledTasks) { task in
-                                    AgendaTaskRow(task: task, timeText: nil, hasConflict: false)
+                                    AgendaTaskRow(task: task, timeText: nil, hasConflict: false).draggableTask(task)
                                 }
                             }
                         }
@@ -889,7 +945,7 @@ private struct AgendaTaskRow: View {
                 } label: {
                     Image(systemName: task.status == .inProgress ? "pause.circle.fill" : "play.circle")
                         .font(.system(size: 17))
-                        .foregroundStyle(task.status == .inProgress ? Theme.warning : Color.accentColor)
+                        .foregroundStyle(task.status == .inProgress ? Theme.warning : Theme.accent)
                 }
                 .buttonStyle(.plain)
                 .help(TaskCommand.startOrPause(task).title(for: task))
@@ -900,7 +956,7 @@ private struct AgendaTaskRow: View {
         .background(task.priority.color.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(app.selectedTaskID == task.id ? Color.accentColor : .clear, lineWidth: 1.5)
+                .strokeBorder(app.selectedTaskID == task.id ? Theme.accent : .clear, lineWidth: 1.5)
         )
         .contentShape(Rectangle())
         .onTapGesture { app.selectedTaskID = task.id }

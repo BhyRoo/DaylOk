@@ -18,7 +18,17 @@ public final class MainWindowActivator {
     /// window means "not created yet", not "closed by the user".
     public private(set) var hasAttachedWindow = false
 
+    /// Opens the main window after it was closed. Only SwiftUI can do that, so
+    /// the scene hands its `openWindow` action over at launch.
+    public var openWindow: (() -> Void)?
+
     public init() {}
+
+    /// Brings the window forward, opening it first if it was closed.
+    public func show() {
+        bringToFront()
+        if !hasVisibleWindow { openWindow?() }
+    }
 
     public var hasVisibleWindow: Bool {
         window?.isVisible ?? false

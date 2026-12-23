@@ -56,7 +56,40 @@ struct WorkbookWriter {
         for (index, part) in sheetParts.enumerated() {
             archive.add(part, as: "xl/worksheets/sheet\(index + 1).xml")
         }
+        addDrawings(to: &archive)
         return archive.data()
+    }
+
+    /// Images: one drawing per sheet that has any, plus the files.
+    private func addDrawings(to archive: inout ZipArchive) {
+        let header = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+        let relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        let package = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+        var number = 0
+        for (index, sheet) in workbook.sheets.enumerated() where !sheet.images.isEmpty {
+            let drawing = "drawing\(index + 1).xml"
+            var anchors = "", links = ""
+            for (position, image) in sheet.images.enumerated() {
+                number += 1
+                archive.add(image.jpeg, as: "xl/media/image\(number).jpeg")
+                let id = position + 1
+                links += "<Relationship Id=\"rId\(id)\" Type=\"\(relationships)/image\" Target=\"../media/image\(number).jpeg\"/>"
+                // 9525 EMU per pixel; a small offset keeps the cell border visible.
+                let size = "cx=\"\(image.width * 9525)\" cy=\"\(image.height * 9525)\""
+                anchors += "<xdr:oneCellAnchor><xdr:from><xdr:col>\(image.column)</xdr:col><xdr:colOff>19050</xdr:colOff>"
+                    + "<xdr:row>\(image.row)</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:from><xdr:ext \(size)/>"
+                    + "<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"\(id + 1)\" name=\"Image \(id)\"/><xdr:cNvPicPr/></xdr:nvPicPr>"
+                    + "<xdr:blipFill><a:blip r:embed=\"rId\(id)\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>"
+                    + "<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext \(size)/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr>"
+                    + "</xdr:pic><xdr:clientData/></xdr:oneCellAnchor>"
+            }
+            archive.add(header + "<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" "
+                + "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"\(relationships)\">\(anchors)</xdr:wsDr>",
+                as: "xl/drawings/\(drawing)")
+            archive.add(header + package + links + "</Relationships>", as: "xl/drawings/_rels/\(drawing).rels")
+            archive.add(header + package + "<Relationship Id=\"rId1\" Type=\"\(relationships)/drawing\" Target=\"../drawings/\(drawing)\"/></Relationships>",
+                as: "xl/worksheets/_rels/sheet\(index + 1).xml.rels")
+        }
     }
 
     // MARK: - Package parts
@@ -65,12 +98,15 @@ struct WorkbookWriter {
         let overrides = workbook.sheets.indices.map { index in
             "<Override PartName=\"/xl/worksheets/sheet\(index + 1).xml\" "
                 + "ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
+        }.joined() + workbook.sheets.enumerated().filter { !$0.element.images.isEmpty }.map { index, _ in
+            "<Override PartName=\"/xl/drawings/drawing\(index + 1).xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawing+xml\"/>"
         }.joined()
+        let jpeg = workbook.sheets.contains { !$0.images.isEmpty } ? "\n<Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>" : ""
         return """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
         <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-        <Default Extension="xml" ContentType="application/xml"/>
+        <Default Extension="xml" ContentType="application/xml"/>\(jpeg)
         <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
         <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
         <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
@@ -280,7 +316,7 @@ struct WorkbookWriter {
                 let reference = CellReference.address(row: rowIndex, column: columnIndex)
                 cellsXML += cellXML(cell, reference: reference, styleID: styleID)
             }
-            let height = sheet.defaultRowHeight.map { " ht=\"\(XML.number($0))\" customHeight=\"1\"" } ?? ""
+            let height = (sheet.rowHeights[rowIndex] ?? sheet.defaultRowHeight).map { " ht=\"\(XML.number($0))\" customHeight=\"1\"" } ?? ""
             rowsXML += "<row r=\"\(rowIndex + 1)\"\(height)>\(cellsXML)</row>"
         }
 
@@ -325,6 +361,8 @@ struct WorkbookWriter {
 
         let autoFilterXML = sheet.autoFilter.map { "<autoFilter ref=\"\($0.reference)\"/>" } ?? ""
 
+        let drawing = sheet.images.isEmpty ? "" :
+            "\n<drawing xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId1\"/>"
         return """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -335,7 +373,7 @@ struct WorkbookWriter {
         \(autoFilterXML)
         \(mergesXML)
         \(conditionalXML)
-        <pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>
+        <pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>\(drawing)
         </worksheet>
         """
     }

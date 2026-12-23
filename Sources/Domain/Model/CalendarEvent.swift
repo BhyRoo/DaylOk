@@ -29,6 +29,8 @@ public struct CalendarEvent: Identifiable, Hashable, Sendable {
     /// Stable per *occurrence*: a repeating meeting has one id per date, so
     /// adding Tuesday's standup as a task does not mark Wednesday's as added.
     public var id: String
+    /// The repeating meeting this belongs to; its own id for a single event.
+    public var seriesID: String
     public var calendarID: String
     public var calendarTitle: String
     public var calendarColorHex: String
@@ -44,6 +46,7 @@ public struct CalendarEvent: Identifiable, Hashable, Sendable {
 
     public init(
         id: String,
+        seriesID: String? = nil,
         calendarID: String,
         calendarTitle: String,
         calendarColorHex: String = "#0A84FF",
@@ -58,6 +61,7 @@ public struct CalendarEvent: Identifiable, Hashable, Sendable {
         participation: Participation = .none
     ) {
         self.id = id
+        self.seriesID = seriesID ?? id
         self.calendarID = calendarID
         self.calendarTitle = calendarTitle
         self.calendarColorHex = calendarColorHex

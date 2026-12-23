@@ -7,4 +7,7 @@ import Domain
 public protocol ReminderPlanning: Sendable {
     func reschedule(for task: WorkTask) async
     func cancel(taskID: TaskID) async
+    /// The day's plan changed (confirmed, or other working hours): re-plans
+    /// the daily routine and that day's tasks.
+    func planChanged(on day: EpochDay) async
 }

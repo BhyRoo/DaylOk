@@ -39,14 +39,18 @@ public struct CalendarService: Sendable {
 
     /// Visible events overlapping the days `range`, or none when sync is off.
     public func events(in range: ClosedRange<EpochDay>) async throws -> [CalendarEvent] {
+        let hidden = settings.current.hiddenCalendarIDs
+        return try await allEvents(in: range).filter { !hidden.contains($0.calendarID) }
+    }
+
+    /// Like `events(in:)`, with hidden calendars too.
+    func allEvents(in range: ClosedRange<EpochDay>) async throws -> [CalendarEvent] {
         guard await isActive() else { return [] }
         let calendar = timeSource.calendar
-        let hidden = settings.current.hiddenCalendarIDs
         return try await source.events(
             from: calendar.date(from: range.lowerBound),
             to: calendar.date(from: range.upperBound.adding(days: 1))
         )
-        .filter { !hidden.contains($0.calendarID) }
     }
 
     /// Every day in `range` with its tasks, events and conflicts.

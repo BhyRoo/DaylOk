@@ -29,13 +29,14 @@ struct TaskList<Trailing: View>: View {
         VStack(spacing: 0) {
             ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
                 HStack(spacing: 8) {
+                    if let selection = options.selection { SelectionCheckbox(id: task.id, selection: selection) }
                     TaskRow(
                         task: task,
                         health: scheduler.health(of: task),
                         actualMinutes: options.actualMinutes[task.id],
                         isRunning: options.runningTaskIDs.contains(task.id),
                         showsPlannedDay: options.showsPlannedDay,
-                        showsCompletion: options.showsCompletionToggle,
+                        showsCompletion: options.showsCompletionToggle && options.selection == nil,
                         onToggleComplete: TaskCommand.toggleCompletion(task).map { command in
                             { app.send(command, to: task.id) }
                         },
@@ -47,11 +48,17 @@ struct TaskList<Trailing: View>: View {
                 }
                 .background(
                     options.highlightsSelection && app.selectedTaskID == task.id
-                        ? Color.accentColor.opacity(0.08)
+                        ? Theme.accent.opacity(0.08)
                         : .clear
                 )
                 .contentShape(Rectangle())
-                .onTapGesture { app.selectedTaskID = task.id }
+                .onTapGesture {
+                    if let selection = options.selection {
+                        selection.wrappedValue.formSymmetricDifference([task.id])
+                    } else {
+                        app.selectedTaskID = task.id
+                    }
+                }
                 .contextMenu { TaskContextMenu(task: task) }
                 if index < tasks.count - 1 { Divider().opacity(0.4) }
             }
@@ -73,4 +80,22 @@ struct TaskListOptions {
     var highlightsSelection = false
     var actualMinutes: [TaskID: Int] = [:]
     var runningTaskIDs: Set<TaskID> = []
+    /// While choosing several tasks: a click selects instead of opening.
+    var selection: Binding<Set<TaskID>>?
+}
+
+struct SelectionCheckbox: View {
+    var id: TaskID
+    var selection: Binding<Set<TaskID>>
+
+    var body: some View {
+        Toggle("Select", isOn: Binding(
+            get: { selection.wrappedValue.contains(id) },
+            set: { isOn in
+                if isOn { selection.wrappedValue.insert(id) } else { selection.wrappedValue.remove(id) }
+            }
+        ))
+        .toggleStyle(.checkbox)
+        .labelsHidden()
+    }
 }

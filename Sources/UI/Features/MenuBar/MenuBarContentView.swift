@@ -58,6 +58,13 @@ public struct MenuBarContentView: View {
                 Divider()
             }
 
+            if let focus = app.focus.session {
+                Button("End Focus (until \(app.formattedTime(focus.focusEnds)))", systemImage: "timer") {
+                    Task { await app.focus.stop(app: app) }
+                }
+                Divider()
+            }
+
             if model.upcoming.isEmpty {
                 Text(model.isLoading ? "Loading…" : "Nothing else planned today")
             } else {
@@ -71,6 +78,22 @@ public struct MenuBarContentView: View {
             }
 
             Divider()
+            if app.attention.count > 0 {
+                Button("Reminders (\(app.attention.count))…", systemImage: "bell") {
+                    bringMainWindowForward()
+                    app.router.isAttentionPresented = true
+                }
+            }
+            if let pause = app.settings.pause {
+                Button("Resume Reminders (paused until \(app.formattedTime(pause.until)))", systemImage: "bell") {
+                    Task { await app.resumeReminders() }
+                }
+            } else if app.settings.notificationsEnabled {
+                Button("Pause Reminders for 1 Hour", systemImage: "bell.slash") {
+                    Task { await app.pauseReminders(minutes: 60) }
+                }
+            }
+            screenshotItems
             Button("Quick Add…", systemImage: "plus") { showQuickAdd() }
             Button("Open Kynora", systemImage: "arrow.up.forward.app") { bringMainWindowForward() }
             Button("Daily Review…", systemImage: "moon.stars") { showDailyReview() }
@@ -83,6 +106,26 @@ public struct MenuBarContentView: View {
         // Reload after every change anywhere in the app, so the menu never
         // shows a task that was already paused or completed elsewhere.
         .task(id: app.dataVersion) { await model.load(app) }
+    }
+
+    /// Always there while screenshots are on, so recording is never a secret.
+    @ViewBuilder
+    private var screenshotItems: some View {
+        switch app.screenshotState {
+        case .off: EmptyView()
+        case .recording:
+            Text("Recording: a screenshot every \(app.settings.screenshots.intervalMinutes) minutes")
+            Button("Pause Screenshots for 1 Hour", systemImage: "pause.circle") { Task { await app.pauseScreenshots(minutes: 60) } }
+        case .waiting:
+            Text("Screenshots are on, not recording now")
+            Button("Pause Screenshots for 1 Hour", systemImage: "pause.circle") { Task { await app.pauseScreenshots(minutes: 60) } }
+        case .needsPermission:
+            Text("Screenshots need permission from macOS")
+        case let .paused(until):
+            Button("Resume Screenshots (paused until \(app.formattedTime(until)))", systemImage: "record.circle") {
+                Task { await app.pauseScreenshots(minutes: nil) }
+            }
+        }
     }
 
     private func symbol(for task: WorkTask) -> String {

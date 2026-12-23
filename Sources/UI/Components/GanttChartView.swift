@@ -179,7 +179,7 @@ struct GanttChartView: View {
                         if let points = task.points {
                             Text("\(points) pt")
                                 .padding(.horizontal, 4)
-                                .background(Color.accentColor.opacity(0.18), in: Capsule())
+                                .background(Theme.accent.opacity(0.18), in: Capsule())
                         }
                         Text(progressText(row))
                         if let variance = row.varianceMinutes {
@@ -220,7 +220,7 @@ struct GanttChartView: View {
     private func rowBackground(_ row: GanttRow, index: Int) -> some View {
         let isSelected = row.task.map { $0.id == selectedTaskID } ?? false
         return Rectangle().fill(
-            isSelected ? Color.accentColor.opacity(0.14) : (index.isMultiple(of: 2) ? Theme.subtleBackground : .clear)
+            isSelected ? Theme.accent.opacity(0.14) : (index.isMultiple(of: 2) ? Theme.subtleBackground : .clear)
         )
     }
 
@@ -231,7 +231,7 @@ struct GanttChartView: View {
         let tint = tint(row)
         ZStack(alignment: .topLeading) {
             Rectangle()
-                .fill(row.task.map { $0.id == selectedTaskID } == true ? Color.accentColor.opacity(0.14) : .clear)
+                .fill(row.task.map { $0.id == selectedTaskID } == true ? Theme.accent.opacity(0.14) : .clear)
                 .frame(width: width, height: Self.rowHeight)
             if let planned = row.planned, let start = x(planned.lowerBound, range: range, width: width),
                let end = x(planned.upperBound, range: range, width: width) {
@@ -302,12 +302,12 @@ struct GanttChartView: View {
             Label {
                 Text("Plan")
             } icon: {
-                RoundedRectangle(cornerRadius: 3).strokeBorder(Color.accentColor).frame(width: 18, height: 8)
+                RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.accent).frame(width: 18, height: 8)
             }
             Label {
                 Text("Actual")
             } icon: {
-                RoundedRectangle(cornerRadius: 3).fill(Color.accentColor).frame(width: 18, height: 6)
+                RoundedRectangle(cornerRadius: 3).fill(Theme.accent).frame(width: 18, height: 6)
             }
             Label("Faster than plan", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.success)
             Label("Overlap", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)

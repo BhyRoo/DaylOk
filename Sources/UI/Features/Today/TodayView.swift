@@ -107,6 +107,7 @@ struct TodayView: View {
             scrolls: !(model.isPlanned && tab == .gantt),
             toolbar: { toolbar }
         ) {
+            FocusBanner()
             ForEach(model.running, id: \.task.id) { running in
                 RunningTaskCard(task: running.task, session: running.session)
             }
@@ -381,7 +382,7 @@ private struct PlanProgressCard: View {
                                 ? String(localized: "Velocity \(velocity.pointsPerDay.formatted(.number.precision(.fractionLength(1)))) pt/day")
                                 : String(localized: "No velocity yet"),
                             ratio: velocity.todayProgress,
-                            tint: Color.accentColor
+                            tint: Theme.accent
                         )
                     }
                 }
@@ -438,6 +439,7 @@ private struct RunningTaskCard: View {
                 RunningTimerText(session: session)
             }
         } accessory: {
+            FocusMenu(task: task)
             Button {
                 app.send(.pause, to: task.id)
             } label: {

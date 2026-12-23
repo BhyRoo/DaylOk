@@ -11,6 +11,14 @@ public struct NotificationRequest: Sendable, Hashable {
     public let fireAt: Date
     public let isTimeSensitive: Bool
     public let taskID: TaskID?
+    public let category: NotificationCategory
+    public let kind: Reminder.Kind?
+    /// Show it right away instead of waiting for `fireAt`. Not pending, so a
+    /// rebuild of the schedule cannot withdraw it.
+    public let isImmediate: Bool
+    /// The calendar event a meeting reminder is about.
+    public let eventID: String?
+    public let isSilent: Bool
 
     public init(
         identifier: String,
@@ -18,7 +26,12 @@ public struct NotificationRequest: Sendable, Hashable {
         body: String,
         fireAt: Date,
         isTimeSensitive: Bool,
-        taskID: TaskID?
+        taskID: TaskID?,
+        category: NotificationCategory = .plain,
+        kind: Reminder.Kind? = nil,
+        isImmediate: Bool = false,
+        eventID: String? = nil,
+        isSilent: Bool = false
     ) {
         self.identifier = identifier
         self.title = title
@@ -26,6 +39,11 @@ public struct NotificationRequest: Sendable, Hashable {
         self.fireAt = fireAt
         self.isTimeSensitive = isTimeSensitive
         self.taskID = taskID
+        self.category = category
+        self.kind = kind
+        self.isImmediate = isImmediate
+        self.eventID = eventID
+        self.isSilent = isSilent
     }
 }
 
@@ -95,32 +113,48 @@ public final class UserNotificationService: NotificationDelivering {
         guard let center, !requests.isEmpty else { return }
         let now = Date()
         for request in requests {
-            let interval = request.fireAt.timeIntervalSince(now)
-            guard interval > 0 else { continue }
+            guard request.isImmediate || request.fireAt > now else { continue }
 
             let content = UNMutableNotificationContent()
             content.title = request.title
             content.body = request.body
-            content.sound = request.isTimeSensitive ? .defaultCritical : .default
+            content.sound = request.isSilent ? nil : request.isTimeSensitive ? .defaultCritical : .default
             if #available(macOS 12.0, *) {
                 content.interruptionLevel = request.isTimeSensitive ? .timeSensitive : .active
             }
-            if let taskID = request.taskID {
-                content.userInfo = ["taskID": taskID.rawValue]
-            }
+            content.categoryIdentifier = request.category.rawValue
+            var info: [String: String] = [:]
+            info["taskID"] = request.taskID?.rawValue
+            info["kind"] = request.kind?.rawValue
+            info["eventID"] = request.eventID
+            content.userInfo = info
 
             do {
                 try await center.add(
                     UNNotificationRequest(
                         identifier: request.identifier,
                         content: content,
-                        trigger: UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+                        trigger: request.isImmediate ? nil : Self.trigger(at: request.fireAt)
                     )
                 )
             } catch {
                 logger.error("Could not schedule notification: \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    /// A wall-clock trigger: unlike a countdown it stays right while the Mac
+    /// sleeps.
+    private static func trigger(at date: Date) -> UNCalendarNotificationTrigger {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        var components = calendar.dateComponents(
+            [.year, .month, .day, .hour, .minute, .second],
+            from: date
+        )
+        components.calendar = calendar
+        components.timeZone = calendar.timeZone
+        return UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
     }
 
     public func cancel(identifiers: [String]) async {

@@ -121,6 +121,10 @@ public struct TaskStore: TaskRepository {
             conditions.append("calendar_event_id IN (\(placeholders))")
             parameters.append(contentsOf: eventIDs.sorted().map { SQLValue.text($0) })
         }
+        if let projectID = query.projectID {
+            conditions.append("project_id = ?")
+            parameters.append(.text(projectID.rawValue))
+        }
         if let templateID = query.templateID {
             conditions.append("template_id = ?")
             parameters.append(.text(templateID.rawValue))
@@ -162,7 +166,7 @@ extension TaskStore: TableMapping {
         "planned_day", "scheduled_start_minutes", "due_at", "estimated_minutes", "completion_percent",
         "recurrence_rule", "template_id", "occurrence_key", "plan_order", "carried_over_count",
         "delay_reason", "created_at", "updated_at", "completed_at", "cancelled_at", "deleted_at",
-        "calendar_event_id", "points",
+        "calendar_event_id", "points", "project_id",
     ]
     /// Everything except the identity and the creation time.
     static let updatedColumns = columns.filter { $0 != "id" && $0 != "created_at" }
@@ -194,6 +198,7 @@ extension TaskStore: TableMapping {
             .date(task.deletedAt),
             .text(task.calendarEventID),
             .int(task.points),
+            .text(task.projectID?.rawValue),
         ]
     }
 
@@ -223,7 +228,8 @@ extension TaskStore: TableMapping {
             cancelledAt: row.date("cancelled_at"),
             deletedAt: row.date("deleted_at"),
             calendarEventID: row.string("calendar_event_id"),
-            points: row.int("points")
+            points: row.int("points"),
+            projectID: row.identifier("project_id")
         )
     }
 }

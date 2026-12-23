@@ -26,12 +26,27 @@ public struct TaskQueries: Sendable {
         categoryIDs: Set<CategoryID> = [],
         priorities: Set<Priority> = []
     ) async throws -> [WorkTask] {
-        var query = TaskQuery.backlog()
+        try await list(.backlog, searchText: searchText, categoryIDs: categoryIDs, priorities: priorities)
+    }
+
+    /// One tab of the Backlog page, narrowed by the list filters.
+    public func list(
+        _ scope: TaskListScope,
+        searchText: String? = nil,
+        categoryIDs: Set<CategoryID> = [],
+        priorities: Set<Priority> = []
+    ) async throws -> [WorkTask] {
+        var query = switch scope {
+        case .backlog: TaskQuery.backlog()
+        case .scheduled: TaskQuery(statuses: Set(TaskStatus.allCases.filter(\.isOpen)), sort: .planOrder, ascending: true)
+        case .done: TaskQuery(statuses: Set(TaskStatus.allCases.filter { !$0.isOpen }))
+        case .all: TaskQuery(sort: .planOrder, ascending: true)
+        }
         let trimmed = searchText?.trimmingCharacters(in: .whitespaces) ?? ""
         query.searchText = trimmed.isEmpty ? nil : trimmed
         if !categoryIDs.isEmpty { query.categoryIDs = categoryIDs }
         if !priorities.isEmpty { query.priorities = priorities }
-        return try await tasks.tasks(matching: query)
+        return try await tasks.tasks(matching: query).filter(scope.contains)
     }
 
     /// Open work planned from `day` through `day + horizonDays`, grouped by
@@ -81,7 +96,9 @@ public struct TaskQueries: Sendable {
                 $0.isOverdue(at: now, calendar: calendar) || $0.isCarryOverCandidate(at: now, calendar: calendar)
             }),
             upcoming: open.count(where: { $0.plannedDay.map { $0 > today } ?? false }),
-            trash: try await tasks.count(matching: .trashed())
+            trash: try await tasks.count(matching: .trashed()),
+            scheduled: open.count(where: TaskListScope.scheduled.contains),
+            all: try await tasks.count(matching: TaskQuery())
         )
     }
 }
@@ -93,13 +110,24 @@ public struct SidebarCountsSnapshot: Hashable, Sendable {
     public var overdue: Int
     public var upcoming: Int
     public var trash: Int
+    /// Open tasks that are not in the Backlog.
+    public var scheduled: Int
+    /// Every task outside the Trash.
+    public var all: Int
 
-    public init(backlog: Int = 0, today: Int = 0, overdue: Int = 0, upcoming: Int = 0, trash: Int = 0) {
+    public var done: Int { all - backlog - scheduled }
+
+    public init(
+        backlog: Int = 0, today: Int = 0, overdue: Int = 0, upcoming: Int = 0, trash: Int = 0,
+        scheduled: Int = 0, all: Int = 0
+    ) {
         self.backlog = backlog
         self.today = today
         self.overdue = overdue
         self.upcoming = upcoming
         self.trash = trash
+        self.scheduled = scheduled
+        self.all = all
     }
 }
 

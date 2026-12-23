@@ -7,12 +7,12 @@ public final class StaticCalendarSource: CalendarEventSource, @unchecked Sendabl
     private let lock = NSLock()
     private var storedEvents: [CalendarEvent]
     private var storedAccess: CalendarAccess
-    private let storedCalendars: [CalendarInfo]
+    private let fixedCalendars: [CalendarInfo]?
 
     public init(events: [CalendarEvent] = [], access: CalendarAccess = .granted, calendars: [CalendarInfo]? = nil) {
         self.storedEvents = events
         self.storedAccess = access
-        self.storedCalendars = calendars ?? Self.calendars(in: events)
+        self.fixedCalendars = calendars
     }
 
     public var events: [CalendarEvent] {
@@ -29,7 +29,7 @@ public final class StaticCalendarSource: CalendarEventSource, @unchecked Sendabl
         }
     }
 
-    public func calendars() async -> [CalendarInfo] { storedCalendars }
+    public func calendars() async -> [CalendarInfo] { fixedCalendars ?? Self.calendars(in: events) }
 
     public func events(from start: Date, to end: Date) async throws -> [CalendarEvent] {
         guard await access() == .granted else { return [] }

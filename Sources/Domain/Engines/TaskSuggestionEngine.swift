@@ -9,6 +9,8 @@ public struct TaskSuggestion: Hashable, Sendable {
     public var startMinutes: Int?
     public var dueDate: Date?
     public var recurrence: RecurrenceRule?
+    /// What similar finished tasks really took, when that is known.
+    public var actualEstimate: ActualEstimate?
     /// Short, human-readable justification shown under the Quick Add field.
     public var rationale: [String]
 
@@ -56,6 +58,7 @@ public struct TaskSuggestionEngine: Sendable {
         history: [WorkTask],
         categories: [TaskCategory],
         recommendations: [RecurrenceRecommendation] = [],
+        actualMinutes: [TaskID: Int] = [:],
         now: Date
     ) -> TaskSuggestion {
         let parsed = parser.parse(input, now: now)
@@ -97,9 +100,12 @@ public struct TaskSuggestionEngine: Sendable {
             rationale.append("Priority \(historical.title) — same as similar past work")
         }
 
+        suggestion.actualEstimate = ActualEstimate(similar: similar, actual: actualMinutes)
         if parsed.estimateMinutes == nil {
-            let actuals = similar.compactMap(\.estimatedMinutes)
-            if let median = median(actuals) {
+            if let actual = suggestion.actualEstimate {
+                suggestion.estimateMinutes = actual.minutes
+                rationale.append("~\(WorkloadPlanner.format(actual.minutes)) — what \(actual.sampleCount) similar tasks really took")
+            } else if let median = median(similar.compactMap(\.estimatedMinutes)) {
                 suggestion.estimateMinutes = median
                 rationale.append("~\(WorkloadPlanner.format(median)) — median of similar past tasks")
             }

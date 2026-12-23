@@ -18,6 +18,11 @@ public final class DatabaseStack: Sendable {
     public let reminders: ReminderStore
     public let attachments: AttachmentStore
     public let settings: SettingsStore
+    public let calendarInbox: CalendarInboxStore
+    public let checklists: ChecklistStore
+    public let habits: HabitStore
+    public let projects: ProjectStore
+    public let captures: ScreenCaptureStore
     public let writer: PersistenceWriter
 
     private init(database: SQLiteDatabase) {
@@ -32,6 +37,11 @@ public final class DatabaseStack: Sendable {
         self.reminders = ReminderStore(database: database)
         self.attachments = AttachmentStore(database: database)
         self.settings = SettingsStore(database: database)
+        self.calendarInbox = CalendarInboxStore(database: database)
+        self.checklists = ChecklistStore(database: database)
+        self.habits = HabitStore(database: database)
+        self.projects = ProjectStore(database: database)
+        self.captures = ScreenCaptureStore(database: database)
         self.writer = PersistenceWriter(database: database)
     }
 
@@ -94,6 +104,8 @@ public struct PersistenceWriter: PersistenceWriting {
     public func commit(_ changes: ChangeSet) async throws {
         var statements: [Statement] = []
         statements.append(contentsOf: try changes.templates.map(TemplateStore.upsert))
+        // Before the tasks that refer to them.
+        statements += try changes.projects.map(ProjectStore.upsertStatement)
         statements.append(contentsOf: try changes.tasks.map(TaskStore.upsert))
         statements.append(contentsOf: changes.events.map(EventStore.insert))
         statements.append(contentsOf: changes.sessions.map(SessionStore.upsert))
@@ -109,6 +121,19 @@ public struct PersistenceWriter: PersistenceWriting {
         statements.append(contentsOf: changes.deletedTaskIDs.map {
             Statement("DELETE FROM tasks WHERE id = ?;", [.text($0.rawValue)])
         })
+        func delete<Subject>(_ ids: [Identifier<Subject>], from table: String) {
+            statements += ids.map { Statement("DELETE FROM \(table) WHERE id = ?;", [.text($0.rawValue)]) }
+        }
+        statements += try changes.checklist.map(ChecklistStore.upsertStatement)
+        delete(changes.deletedChecklistIDs, from: ChecklistStore.table)
+        statements += try changes.habits.map(HabitStore.upsertStatement)
+        statements += try changes.habitChecks.map(HabitCheckTable.upsertStatement)
+        statements += changes.removedHabitChecks.map {
+            Statement("DELETE FROM habit_checks WHERE habit_id = ? AND day = ?;", [.text($0.habitID.rawValue), .day($0.day)])
+        }
+        delete(changes.deletedHabitIDs, from: HabitStore.table)
+        delete(changes.deletedProjectIDs, from: ProjectStore.table)
+        statements += try changes.captures.map(ScreenCaptureStore.upsertStatement)
         let checks = changes.preconditions.map(Self.check)
         try await database.executeBatch(statements, verifying: checks)
     }

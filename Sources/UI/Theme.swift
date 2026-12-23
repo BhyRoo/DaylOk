@@ -12,6 +12,13 @@ public enum Theme {
         public static let sectionSpacing: CGFloat = 22
     }
 
+    /// Kynora's purple-blue, a little lighter on dark backgrounds.
+    public static let accent = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.545, green: 0.502, blue: 1, alpha: 1)
+            : NSColor(srgbRed: 0.404, green: 0.345, blue: 0.925, alpha: 1)
+    })
+
     /// Hairline separator that works in both appearances.
     public static let hairline = Color.primary.opacity(0.08)
     public static let cardBackground = Color(nsColor: .controlBackgroundColor)

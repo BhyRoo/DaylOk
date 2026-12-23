@@ -33,11 +33,36 @@ public struct ReportWorkbookBuilder: Sendable {
 
     public func build() -> Workbook {
         Workbook(
-            sheets: [taskSummarySheet(), workLogSheet(), productivitySheet(), ganttSheet()],
+            sheets: [taskSummarySheet(), workLogSheet(), productivitySheet(), ganttSheet()]
+                + (data.captures.isEmpty ? [] : [screenshotSheet()]),
             title: "\(data.rangeTitle) — Kynora",
             creator: "Kynora",
             calendar: data.calendar
         )
+    }
+
+    // MARK: - Screenshots (only when there are any)
+
+    private func screenshotSheet() -> Worksheet {
+        var sheet = Worksheet(name: "Screenshots")
+        sheet.showGridlines = false
+        appendTitle(to: &sheet, title: "Screenshots", columns: 4)
+        sheet.append(["Time", "Task", "Image", "Remark"].map { .text($0, style: ReportStyles.header) })
+        for capture in data.captures {
+            if let jpeg = capture.jpeg {
+                sheet.images.append(SheetImage(row: sheet.rows.count, column: 2, jpeg: jpeg, width: capture.width / 2, height: capture.height / 2))
+                sheet.rowHeights[sheet.rows.count] = Double(capture.height / 2) * 0.75 + 6
+            }
+            sheet.append([
+                .date(capture.takenAt, style: ReportStyles.dateTime), .text(capture.taskTitle, style: ReportStyles.cellWrapped),
+                .blank(style: ReportStyles.cell), .text(capture.state, style: ReportStyles.cellWrapped),
+            ])
+        }
+        sheet.columnWidths = [
+            ColumnWidth(firstColumn: 0, lastColumn: 0, width: 18), ColumnWidth(firstColumn: 1, lastColumn: 1, width: 40),
+            ColumnWidth(firstColumn: 2, lastColumn: 2, width: 36), ColumnWidth(firstColumn: 3, lastColumn: 3, width: 32),
+        ]
+        return sheet
     }
 
     // MARK: - Sheet 1: Task Summary

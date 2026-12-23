@@ -39,6 +39,43 @@ struct TaskQueriesTests {
         #expect(critical.map(\.id) == [outage.id])
     }
 
+    @Test("Backlog tabs hold every task Upcoming shows, finished ones included")
+    func tabsMatchUpcoming() async throws {
+        let (environment, clock) = try await makeEnvironment()
+        let today = clock.today
+        try await DemoData().seed(into: environment)
+        let queries = environment.queries
+
+        let agendas = try await environment.calendar.agendas(in: today.adding(days: -60)...today.adding(days: 60))
+        let upcoming = agendas.flatMap(\.tasks)
+        #expect(upcoming.contains { $0.status == .completed })
+        let scheduled = try await queries.list(.scheduled), done = try await queries.list(.done)
+        #expect(Set(upcoming.map(\.id)).isSubset(of: Set((scheduled + done).map(\.id))))
+
+        let backlog = try await queries.list(.backlog), all = try await queries.list(.all)
+        #expect(backlog.count + scheduled.count + done.count == all.count)
+        #expect(Set((backlog + scheduled + done).map(\.id)) == Set(all.map(\.id)))
+
+        let counts = try await queries.sidebarCounts(today: today)
+        #expect(counts.backlog == backlog.count)
+        #expect(counts.scheduled == scheduled.count)
+        #expect(counts.done == done.count)
+        #expect(counts.all == all.count)
+
+        // Same days as the calendar, latest first, and filters reach every tab.
+        let groups = TaskDayGroup.groups(of: done, newestFirst: true)
+        let days: [EpochDay] = groups.compactMap(\.day)
+        #expect(days == days.sorted { $0 > $1 })
+        let title = try #require(done.first?.title)
+        let found = try await queries.list(.done, searchText: title)
+        #expect(!found.isEmpty && found.allSatisfy { $0.status == .completed || $0.status == .cancelled })
+
+        // Trashed tasks leave every tab.
+        let removed = try #require(done.first)
+        try await environment.tasks.moveToTrash(removed.id)
+        #expect(try await !queries.list(.all).contains { $0.id == removed.id })
+    }
+
     @Test("upcoming() groups open work by planned day within the horizon")
     func upcomingGroups() async throws {
         let (environment, clock) = try await makeEnvironment()

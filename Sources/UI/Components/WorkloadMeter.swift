@@ -35,7 +35,7 @@ struct WorkloadMeter: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.subtleBackground)
                     Capsule()
-                        .fill(workload.isOverloaded ? Theme.warning : Color.accentColor)
+                        .fill(workload.isOverloaded ? Theme.warning : Theme.accent)
                         .frame(width: geometry.size.width * fraction)
                     if workload.isOverloaded {
                         Capsule()
