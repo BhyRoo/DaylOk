@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 CONFIG="${1:-release}"
 APP_NAME="Kynora"
 BUNDLE_ID="com.kynora.app"
-VERSION="1.3.2"
+VERSION="0.3.2"
 BUILD="13"
 DEST="build/${APP_NAME}.app"
 
